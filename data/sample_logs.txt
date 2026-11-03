@@ -1,0 +1,9 @@
+
+2026-10-28 10:00:01 INFO payment-service Payment service started
+2026-10-28 10:00:05 INFO payment-service Payment request received
+2026-10-28 10:00:07 ERROR payment-service Database connection failed
+2026-10-28 10:00:08 ERROR payment-service Payment request returned HTTP 500
+2026-10-28 10:00:09 ERROR payment-service Database connection timeout
+2026-10-28 10:00:12 INFO payment-service Retrying database connection
+2026-10-28 10:00:15 ERROR payment-service Payment request failed again
+2026-10-28 10:00:20 INFO payment-service Health check completed
