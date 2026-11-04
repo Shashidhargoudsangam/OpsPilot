@@ -1,5 +1,8 @@
+
 import json
 from pathlib import Path
+from datetime import datetime, timezone
+
 from app.models import AIInvestigation
 
 
@@ -16,12 +19,43 @@ def save_ai_report(
 
     report_path = REPORT_DIR / f"{incident_id}.json"
 
+    created_at = datetime.now(timezone.utc).isoformat()
+
+    status = (
+        "completed"
+        if ai_report.supporting_evidence
+        else "insufficient_evidence"
+    )
+
     report_data = {
         "incident_id": incident_id,
+        "created_at": created_at,
+        "status": status,
         "ai_investigation": ai_report.model_dump()
     }
 
-    with report_path.open("w", encoding="utf-8") as file:
-        json.dump(report_data, file, indent=4)
+    try:
+        with report_path.open("x", encoding="utf-8") as file:
+            json.dump(report_data, file, indent=4)
+
+    except FileExistsError:
+        raise FileExistsError(
+            f"Report already exists for incident: {incident_id}"
+        )
 
     return report_path
+
+
+def read_ai_report(incident_id: str) -> dict:
+
+    report_path = REPORT_DIR / f"{incident_id}.json"
+
+    if not report_path.exists():
+        raise FileNotFoundError(
+            f"Report not found for incident: {incident_id}"
+        )
+
+    with report_path.open("r", encoding="utf-8") as file:
+        report_data = json.load(file)
+
+    return report_data
