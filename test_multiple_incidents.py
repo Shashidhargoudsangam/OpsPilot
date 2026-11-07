@@ -1,68 +1,109 @@
-from app.models import Incident
-from app.investigator import collect_log_evidence
-from app.ai_investigator import (
-    prepare_ai_input,
-    investigate_with_ai
-)
-from app.report_storage import save_ai_report
+
+import app.incident_manager as incident_manager
+import app.report_storage as report_storage
+
+from app.models import Incident, AIInvestigation
 
 
-# Test incidents
-incidents = [
-    Incident(
-        incident_id="INC-101",
-        service="payment-service",
-        severity="high",
-        summary="Payment requests are failing"
-    ),
-    Incident(
-        incident_id="INC-102",
-        service="authentication-service",
-        severity="critical",
-        summary="Users cannot log in"
-    ),
-    Incident(
-        incident_id="INC-103",
-        service="inventory-service",
-        severity="medium",
-        summary="Inventory updates are delayed"
-    )
-]
+def test_multiple_incidents(tmp_path, monkeypatch):
 
-
-for incident in incidents:
-
-    print("\n" + "=" * 50)
-    print("Investigating:", incident.incident_id)
-    print("Service:", incident.service)
-    print("Severity:", incident.severity)
-
-    # Collect evidence
-    evidence_items = collect_log_evidence(incident.service)
-
-    print("Evidence collected:", len(evidence_items))
-
-    # Prepare AI input
-    ai_input = prepare_ai_input(
-        incident,
-        evidence_items
+    # Step 1: Store test reports in temporary storage
+    monkeypatch.setattr(
+        report_storage,
+        "REPORT_DIR",
+        tmp_path
     )
 
-    # AI investigation
-    try:
-        ai_analysis = investigate_with_ai(ai_input)
+    monkeypatch.setattr(
+        incident_manager,
+        "save_ai_report",
+        report_storage.save_ai_report
+    )
 
-        # Save report
-        saved_path = save_ai_report(
-            incident.incident_id,
-            ai_analysis
+    # Step 2: Prepare three test incidents
+    incidents = [
+        Incident(
+            incident_id="TEST-101",
+            service="payment-service",
+            severity="high",
+            summary="Payment requests are failing"
+        ),
+        Incident(
+            incident_id="TEST-102",
+            service="authentication-service",
+            severity="critical",
+            summary="Users cannot log in"
+        ),
+        Incident(
+            incident_id="TEST-103",
+            service="inventory-service",
+            severity="medium",
+            summary="Inventory updates are delayed"
+        )
+    ]
+
+    # Step 3: Mock AI investigation
+    def fake_investigation(ai_input):
+
+        evidence = ai_input["evidence"]
+
+        if evidence:
+            return AIInvestigation(
+                root_cause_hypothesis=(
+                    "Database connectivity issues may be affecting the service."
+                ),
+                supporting_evidence=evidence,
+                recommendations=[
+                    "Check database connectivity."
+                ],
+                confidence="medium",
+                uncertainty="Further verification is required."
+            )
+
+        return AIInvestigation(
+            root_cause_hypothesis=(
+                "Insufficient evidence to determine the root cause."
+            ),
+            supporting_evidence=[],
+            recommendations=[
+                "Collect application logs."
+            ],
+            confidence="low",
+            uncertainty="No matching evidence was supplied."
         )
 
-        print("Root cause:", ai_analysis.root_cause_hypothesis)
-        print("Confidence:", ai_analysis.confidence)
-        print("Report saved:", saved_path)
+    monkeypatch.setattr(
+        incident_manager,
+        "investigate_with_ai",
+        fake_investigation
+    )
 
-    except RuntimeError as error:
-        print("Investigation failed:", error)
+    # Step 4: Process all incidents
+    results = [
+        incident_manager.process_incident(incident)
+        for incident in incidents
+    ]
 
-print("\nALL INCIDENT TESTS COMPLETED")
+    # Step 5: Verify results
+    assert len(results) == 3
+
+    assert results[0]["incident_id"] == "TEST-101"
+    assert results[0]["evidence_count"] == 4
+    assert results[0]["status"] == "completed"
+
+    assert results[1]["incident_id"] == "TEST-102"
+    assert results[1]["evidence_count"] == 0
+    assert results[1]["status"] == "insufficient_evidence"
+
+    assert results[2]["incident_id"] == "TEST-103"
+    assert results[2]["evidence_count"] == 0
+    assert results[2]["status"] == "insufficient_evidence"
+
+    # Step 6: Verify all reports were saved
+    saved_reports = report_storage.list_ai_reports()
+
+    assert len(saved_reports) == 3
+    assert {
+        report["incident_id"]
+        for report in saved_reports
+    } == {"TEST-101", "TEST-102", "TEST-103"}

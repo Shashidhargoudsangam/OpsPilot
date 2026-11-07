@@ -1,39 +1,92 @@
+import app.incident_manager as incident_manager
+import app.report_storage as report_storage
 
-from app.models import Incident
-from app.incident_manager import process_incident
+from app.models import Incident, Evidence, AIInvestigation
 
 
-# Step 1: Create an incident
-incident = Incident(
-    incident_id="INC-401",
-    service="payment-service",
-    severity="high",
-    summary="Payment requests are failing"
-)
+def test_incident_manager(tmp_path, monkeypatch):
 
-# Step 2: Process the incident
-print("\n========== INCIDENT MANAGER TEST ==========")
+    # Step 1: Use temporary report storage
+    monkeypatch.setattr(
+        report_storage,
+        "REPORT_DIR",
+        tmp_path
+    )
 
-try:
-    result = process_incident(incident)
+    # Step 2: Create incident
+    incident = Incident(
+        incident_id="INC-401",
+        service="payment-service",
+        severity="high",
+        summary="Payment requests are failing"
+    )
 
-    # Step 3: Display processing result
-    print("\nIncident ID:", result["incident_id"])
-    print("Service:", result["service"])
-    print("Severity:", result["severity"])
-    print("Evidence Count:", result["evidence_count"])
-    print("Status:", result["status"])
+    # Step 3: Create controlled evidence
+    evidence = [
+        Evidence(
+            source="logs",
+            description="Database connection failed",
+            relevant=True
+        )
+    ]
 
-    print("\nRoot Cause:")
-    print(result["root_cause_hypothesis"])
+    def fake_collect_evidence(service):
+        return evidence
 
-    print("\nConfidence:", result["confidence"])
-    print("Report Path:", result["report_path"])
+    monkeypatch.setattr(
+        incident_manager,
+        "collect_log_evidence",
+        fake_collect_evidence
+    )
 
-    print("\nINCIDENT MANAGER TEST PASSED!")
+    # Step 4: Create controlled AI response
+    def fake_investigation(ai_input):
 
-except Exception as error:
-    print("\nINCIDENT MANAGER TEST FAILED!")
-    print("Error:", error)
+        return AIInvestigation(
+            root_cause_hypothesis=(
+                "Database connectivity is affecting payments."
+            ),
+            supporting_evidence=ai_input["evidence"],
+            recommendations=[
+                "Check database connectivity."
+            ],
+            confidence="medium",
+            uncertainty=(
+                "Further database investigation is required."
+            )
+        )
 
-print("===========================================")
+    monkeypatch.setattr(
+        incident_manager,
+        "investigate_with_ai",
+        fake_investigation
+    )
+
+    # Step 5: Connect actual report storage
+    monkeypatch.setattr(
+        incident_manager,
+        "save_ai_report",
+        report_storage.save_ai_report
+    )
+
+    # Step 6: Process incident
+    result = incident_manager.process_incident(incident)
+
+    # Step 7: Verify processing result
+    assert result["incident_id"] == "INC-401"
+    assert result["service"] == "payment-service"
+    assert result["severity"] == "high"
+    assert result["evidence_count"] == 1
+    assert result["status"] == "completed"
+    assert result["confidence"] == "medium"
+
+    # Step 8: Verify saved report
+    saved_report = report_storage.read_ai_report("INC-401")
+
+    assert saved_report["incident_id"] == "INC-401"
+    assert saved_report["status"] == "completed"
+
+    assert (
+        saved_report["ai_investigation"]["confidence"]
+        == "medium"
+    )

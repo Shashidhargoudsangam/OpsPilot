@@ -1,32 +1,48 @@
 
-from app.report_generator import generate_incident_report
-from app.models import Incident
+import app.report_generator as report_generator
 
-incident = Incident(
-    incident_id="INC-002",
-    service="authentication-service",
-    severity="high",
-    summary="Users are unable to log in",
-)
+from app.models import Incident, Evidence
 
-report = generate_incident_report(incident)
 
-print("=" * 50)
-print("       OP PILOT INCIDENT REPORT")
-print("=" * 50)
+def test_generate_incident_report(monkeypatch):
 
-print(f"\nIncident ID: {report.incident_id}")
-print(f"\nRoot Cause Hypothesis:\n{report.root_cause_hypothesis}")
+    # Step 1: Create a test incident
+    incident = Incident(
+        incident_id="TEST-REPORT-001",
+        service="authentication-service",
+        severity="high",
+        summary="Users are unable to log in"
+    )
 
-print("\nEvidence Found:")
-for number, item in enumerate(report.evidence, start=1):
-    print(f"{number}. {item.description}")
+    # Step 2: Provide controlled evidence
+    sample_evidence = [
+        Evidence(
+            source="logs",
+            description="Authentication service returned HTTP 500",
+            relevant=True
+        ),
+        Evidence(
+            source="logs",
+            description="Login database connection failed",
+            relevant=True
+        )
+    ]
 
-print("\nRecommendations:")
-for number, recommendation in enumerate(
-    report.recommendations, start=1
-):
-    print(f"{number}. {recommendation}")
+    # Step 3: Mock evidence collection
+    monkeypatch.setattr(
+        report_generator,
+        "collect_log_evidence",
+        lambda service: sample_evidence
+    )
 
-print("\nTotal evidence items:", len(report.evidence))
-print("\nReport generated successfully!")
+    # Step 4: Generate incident report
+    report = report_generator.generate_incident_report(
+        incident
+    )
+
+    # Step 5: Verify report details
+    assert report.incident_id == "TEST-REPORT-001"
+    assert len(report.evidence) == 2
+    assert report.root_cause_hypothesis
+    assert report.recommendations
+    assert all(item.relevant for item in report.evidence)

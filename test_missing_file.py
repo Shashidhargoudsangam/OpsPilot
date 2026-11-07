@@ -1,16 +1,26 @@
+import app.log_tools as log_tools
 
-from unittest.mock import patch
-from pathlib import Path
-
-from app.log_tools import search_logs
+import pytest
 
 
-# Simulate the log file being missing
-with patch("app.log_tools.LOG_FILE", Path("missing_logs.txt")):
-    try:
-        search_logs("ERROR")
-    except FileNotFoundError as error:
-        print("Missing file handled successfully!")
-        print(error)
-    else:
-        print("Test failed: missing file was not detected.")
+def test_missing_log_file(tmp_path, monkeypatch):
+
+    # Step 1: Create a path that does not exist
+    missing_file = tmp_path / "missing_logs.txt"
+
+    # Step 2: Replace the actual log file path
+    monkeypatch.setattr(
+        log_tools,
+        "LOG_FILE",
+        missing_file
+    )
+
+    # Step 3: Verify missing file handling
+    with pytest.raises(
+        FileNotFoundError,
+        match="Log file not found"
+    ):
+        log_tools.search_logs("ERROR")
+
+    # Step 4: Verify the file is still missing
+    assert not missing_file.exists()

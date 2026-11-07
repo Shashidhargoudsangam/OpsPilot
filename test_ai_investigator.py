@@ -1,58 +1,75 @@
 from app.models import Incident
 from app.investigator import collect_log_evidence
-from app.report_storage import save_ai_report
-
 from app.ai_investigator import (
     prepare_ai_input,
     investigate_with_ai
 )
-
-# Step 1: Create incident
-incident = Incident(
-    incident_id="INC-002",
-service="authentication-service",
-severity="high",
-summary="Users are unable to log in"
+from app.report_storage import (
+    save_ai_report,
+    read_ai_report
 )
+import app.report_storage as report_storage
 
-# Step 2: Collect evidence
-evidence_items = collect_log_evidence(incident.service)
 
-# Step 3: Prepare AI input
-ai_input = prepare_ai_input(incident, evidence_items)
+def test_ai_investigation_without_evidence(
+    tmp_path,
+    monkeypatch
+):
+    """
+    Test that an incident without matching logs
+    produces a safe investigation and saved report.
+    """
 
-# Step 4: Send information to Qwen3
-print("\nSending incident to OpsPilot AI...")
+    # Step 1: Use temporary report storage
+    monkeypatch.setattr(
+        report_storage,
+        "REPORT_DIR",
+        tmp_path
+    )
 
-ai_analysis = investigate_with_ai(ai_input)
+    # Step 2: Create incident
+    incident = Incident(
+        incident_id="INC-002",
+        service="authentication-service",
+        severity="high",
+        summary="Users are unable to log in"
+    )
 
-# Step 5: Display AI analysis
-print("\n========== STRUCTURED AI REPORT ==========")
+    # Step 3: Collect evidence
+    evidence_items = collect_log_evidence(
+        incident.service
+    )
 
-print("Root Cause:")
-print(ai_analysis.root_cause_hypothesis)
+    assert evidence_items == []
 
-print("\nSupporting Evidence:")
-for item in ai_analysis.supporting_evidence:
-    print("-", item)
+    # Step 4: Prepare AI input
+    ai_input = prepare_ai_input(
+        incident,
+        evidence_items
+    )
 
-print("\nRecommendations:")
-for item in ai_analysis.recommendations:
-    print("-", item)
+    # Step 5: Investigate
+    ai_analysis = investigate_with_ai(ai_input)
 
-print("\nConfidence:")
-print(ai_analysis.confidence)
+    # Verify the safe no-evidence response
+    assert ai_analysis.confidence == "low"
+    assert ai_analysis.supporting_evidence == []
+    assert ai_analysis.root_cause_hypothesis
 
-print("\nUncertainty:")
-print(ai_analysis.uncertainty)
+    # Step 6: Save report
+    saved_path = save_ai_report(
+        incident.incident_id,
+        ai_analysis
+    )
 
-print("==========================================")
+    # Verify the report was saved
+    assert saved_path.exists()
+    assert saved_path.parent == tmp_path
 
-# Step 6: Save AI report
-saved_path = save_ai_report(
-    incident.incident_id,
-    ai_analysis
-)
+    # Step 7: Read and validate saved report
+    saved_report = read_ai_report(
+        incident.incident_id
+    )
 
-print("\nReport saved successfully!")
-print("File location:", saved_path)
+    assert saved_report["incident_id"] == "INC-002"
+    assert saved_report["status"] == "insufficient_evidence"

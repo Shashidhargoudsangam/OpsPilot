@@ -1,23 +1,40 @@
 from unittest.mock import patch
 
+import pytest
+
 from app.ai_investigator import investigate_with_ai
 
 
-invalid_response = {
-    "message": {
-        "content": '{"root_cause_hypothesis": "Test"}'
+def test_invalid_ai_response():
+
+    # Step 1: Supply evidence to reach Ollama
+    ai_input = {
+        "incident_id": "INC-TEST",
+        "service": "payment-service",
+        "severity": "high",
+        "summary": "Payment requests are failing",
+        "evidence": [
+            "Database connection failed"
+        ]
     }
-}
 
-with patch(
-    "app.ai_investigator.ollama.chat",
-    return_value=invalid_response
-):
+    # Step 2: Create an incomplete AI response
+    invalid_response = {
+        "message": {
+            "content": '{"root_cause_hypothesis": "Test"}'
+        }
+    }
 
-    try:
-        investigate_with_ai({"incident_id": "INC-TEST"})
+    # Step 3: Mock Ollama with invalid response
+    with patch(
+        "app.ai_investigator.ollama.chat",
+        return_value=invalid_response
+    ):
 
-    except RuntimeError as error:
-        print("\nOPSPILOT VALIDATION TEST")
-        print("Invalid AI response caught successfully!")
-        print(error)
+        # Step 4: Verify validation error handling
+        with pytest.raises(
+            RuntimeError,
+            match="AI returned invalid investigation data"
+        ):
+
+            investigate_with_ai(ai_input)

@@ -1,24 +1,31 @@
+import pytest
 
 from app.log_tools import search_logs
 
 
-# Test an empty keyword
-try:
-    search_logs("")
-except ValueError as error:
-    print("Empty keyword rejected successfully!")
-    print(error)
+def test_empty_keyword():
+
+    with pytest.raises(
+        ValueError,
+        match="Search keyword cannot be empty"
+    ):
+        search_logs("")
 
 
-# Test a keyword with only spaces
-try:
-    search_logs("   ")
-except ValueError as error:
-    print("\nBlank keyword rejected successfully!")
-    print(error)
+def test_whitespace_keyword():
+
+    with pytest.raises(
+        ValueError,
+        match="Search keyword cannot be empty"
+    ):
+        search_logs("   ")
 
 
-# Test a keyword with no matches
-results = search_logs("NONEXISTENT_ERROR")
-print("\nNo-match test passed:", len(results) == 0)
-print("Matches found:", len(results))
+def test_keyword_with_no_matches():
+
+    results = search_logs(
+        "NONEXISTENT_ERROR_12345"
+    )
+
+    assert results == []
+    assert len(results) == 0

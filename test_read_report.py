@@ -1,34 +1,65 @@
 
-from app.report_storage import read_ai_report
+import app.report_storage as report_storage
+
+import pytest
+
+from app.models import AIInvestigation
 
 
-# Test 1: Read an existing report
+def test_read_existing_report(tmp_path, monkeypatch):
 
-try:
-    report = read_ai_report("INC-201")
-
-    print("\nREPORT RETRIEVAL TEST")
-    print("Incident ID:", report["incident_id"])
-    print("Created At:", report["created_at"])
-    print("Status:", report["status"])
-
-    print("\nRoot Cause:")
-    print(
-        report["ai_investigation"]["root_cause_hypothesis"]
+    # Step 1: Use temporary report storage
+    monkeypatch.setattr(
+        report_storage,
+        "REPORT_DIR",
+        tmp_path
     )
 
-    print("\nReport retrieved successfully!")
+    # Step 2: Create a sample AI investigation
+    investigation = AIInvestigation(
+        root_cause_hypothesis="Database connection failure.",
+        supporting_evidence=[
+            "Database connection failed."
+        ],
+        recommendations=[
+            "Check database connectivity."
+        ],
+        confidence="medium",
+        uncertainty="Further verification is required."
+    )
 
-except FileNotFoundError as error:
-    print(error)
+    # Step 3: Save a report
+    report_storage.save_ai_report(
+        "TEST-201",
+        investigation
+    )
+
+    # Step 4: Read the saved report
+    report = report_storage.read_ai_report("TEST-201")
+
+    # Step 5: Verify report contents
+    assert report["incident_id"] == "TEST-201"
+    assert report["status"] == "completed"
+    assert "created_at" in report
+
+    assert (
+        report["ai_investigation"]["root_cause_hypothesis"]
+        == "Database connection failure."
+    )
 
 
-# Test 2: Read a report that does not exist
+def test_read_missing_report(tmp_path, monkeypatch):
 
-try:
-    read_ai_report("INC-999")
+    # Step 1: Use temporary report storage
+    monkeypatch.setattr(
+        report_storage,
+        "REPORT_DIR",
+        tmp_path
+    )
 
-except FileNotFoundError as error:
-    print("\nMISSING REPORT TEST")
-    print("Expected error caught successfully!")
-    print(error)
+    # Step 2: Try reading a report that does not exist
+    with pytest.raises(
+        FileNotFoundError,
+        match="Report not found"
+    ):
+        report_storage.read_ai_report("TEST-999")
