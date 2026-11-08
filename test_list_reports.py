@@ -87,3 +87,24 @@ def test_list_ai_reports(tmp_path, monkeypatch):
         "INC-701.json",
         "INC-702.json"
     }
+
+
+def test_list_ai_reports_when_directory_missing(
+    tmp_path,
+    monkeypatch
+):
+    # Step 1: Create a path that does not exist
+    missing_directory = tmp_path / "missing_reports"
+
+    # Step 2: Point report storage to that path
+    monkeypatch.setattr(
+        report_storage,
+        "REPORT_DIR",
+        missing_directory
+    )
+
+    # Step 3: Verify safe handling
+    reports = report_storage.list_ai_reports()
+
+    assert reports == []
+    assert not missing_directory.exists()

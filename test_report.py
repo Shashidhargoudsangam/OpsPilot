@@ -46,3 +46,39 @@ def test_generate_incident_report(monkeypatch):
     assert report.root_cause_hypothesis
     assert report.recommendations
     assert all(item.relevant for item in report.evidence)
+
+
+def test_generate_incident_report_without_evidence(monkeypatch):
+
+    incident = Incident(
+        incident_id="TEST-REPORT-002",
+        service="authentication-service",
+        severity="high",
+        summary="Users are unable to log in"
+    )
+
+    # Simulate no matching evidence
+    monkeypatch.setattr(
+        report_generator,
+        "collect_log_evidence",
+        lambda service: []
+    )
+
+    report = report_generator.generate_incident_report(
+        incident
+    )
+
+    assert report.incident_id == "TEST-REPORT-002"
+    assert report.evidence == []
+
+    assert (
+        "No matching error logs were found"
+        in report.root_cause_hypothesis
+    )
+
+    assert (
+        "Further investigation is required"
+        in report.root_cause_hypothesis
+    )
+
+    assert len(report.recommendations) == 3

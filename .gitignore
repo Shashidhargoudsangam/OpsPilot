@@ -14,3 +14,6 @@ reports/
 
 # macOS files
 .DS_Store
+# Test coverage artifacts
+.coverage
+htmlcov/

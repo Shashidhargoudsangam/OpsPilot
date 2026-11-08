@@ -31,3 +31,33 @@ def test_ollama_connection_error():
         ):
 
             investigate_with_ai(ai_input)
+
+
+def test_ollama_model_response_error():
+
+    # Step 1: Supply evidence to reach Ollama
+    ai_input = {
+        "incident_id": "TEST-AI-ERROR-002",
+        "service": "payment-service",
+        "severity": "high",
+        "summary": "Payment requests are failing",
+        "evidence": [
+            "ERROR payment-service Database connection failed"
+        ]
+    }
+
+    # Step 2: Simulate an Ollama model error
+    with patch(
+        "app.ai_investigator.ollama.chat",
+        side_effect=ollama.ResponseError(
+            "Model not found",
+            status_code=404
+        )
+    ):
+
+        # Step 3: Verify error handling
+        with pytest.raises(
+            RuntimeError,
+            match="Ollama model error: Model not found"
+        ):
+            investigate_with_ai(ai_input)
