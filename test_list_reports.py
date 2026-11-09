@@ -108,3 +108,47 @@ def test_list_ai_reports_when_directory_missing(
 
     assert reports == []
     assert not missing_directory.exists()
+
+def test_list_ai_reports_with_corrupted_json(
+    tmp_path,
+    monkeypatch
+):
+    # Step 1: Use temporary report storage
+    monkeypatch.setattr(
+        report_storage,
+        "REPORT_DIR",
+        tmp_path
+    )
+
+    # Step 2: Create one valid report
+    valid_report = AIInvestigation(
+        root_cause_hypothesis="Database connection failure.",
+        supporting_evidence=[
+            "Database connection failed"
+        ],
+        recommendations=[
+            "Check database connectivity."
+        ],
+        confidence="medium",
+        uncertainty="Further verification is required."
+    )
+
+    report_storage.save_ai_report(
+        "INC-801",
+        valid_report
+    )
+
+    # Step 3: Create a corrupted JSON report
+    corrupted_file = tmp_path / "INC-802.json"
+
+    corrupted_file.write_text(
+        '{"incident_id": "INC-802", invalid json',
+        encoding="utf-8"
+    )
+
+    # Step 4: Attempt to list reports
+    reports = report_storage.list_ai_reports()
+
+    # Step 5: Verify valid report is still available
+    assert len(reports) == 1
+    assert reports[0]["incident_id"] == "INC-801"

@@ -1,3 +1,4 @@
+
 import streamlit as st
 
 from app.models import Incident
@@ -53,17 +54,17 @@ left_col, right_col = st.columns(2)
 
 with left_col:
 
-    st.subheader("📝 Submit an Incident")
+    st.subheader("🚨 Submit New Incident")
 
     with st.form("incident_form"):
 
         incident_id = st.text_input(
             "Incident ID",
-            placeholder="Example: INC-602"
+            placeholder="Example: INC-701"
         )
 
         service = st.text_input(
-            "Service Name",
+            "Affected Service",
             placeholder="Example: payment-service"
         )
 
@@ -74,67 +75,88 @@ with left_col:
 
         summary = st.text_area(
             "Incident Summary",
-            placeholder="Describe what happened..."
+            placeholder="Describe the incident..."
         )
 
         submitted = st.form_submit_button(
-            "Investigate Incident",
-            use_container_width=True
+            "Investigate Incident"
         )
 
-    if submitted:
+        if submitted:
 
-        if not all([
-            incident_id.strip(),
-            service.strip(),
-            summary.strip()
-        ]):
+            if not incident_id.strip():
+                st.warning("Please enter an incident ID.")
 
-            st.warning("Please fill in all required fields.")
+            elif not service.strip():
+                st.warning("Please enter the affected service.")
 
-        else:
+            elif not summary.strip():
+                st.warning("Please enter an incident summary.")
 
-            try:
+            else:
 
-                incident = Incident(
-                    incident_id=incident_id.strip(),
-                    service=service.strip(),
-                    severity=severity,
-                    summary=summary.strip()
-                )
+                try:
 
-                with st.spinner(
-                    "OpsPilot is investigating the incident..."
-                ):
+                    incident = Incident(
+                        incident_id=incident_id.strip(),
+                        service=service.strip(),
+                        severity=severity,
+                        summary=summary.strip()
+                    )
 
-                    result = process_incident(incident)
+                    with st.spinner(
+                        "OpsPilot is investigating the incident..."
+                    ):
 
-                st.success("Investigation completed!")
+                        result = process_incident(incident)
 
-                st.write("### Investigation Results")
+                    st.success("Investigation completed!")
 
-                st.write(f"**Incident ID:** {result['incident_id']}")
-                st.write(f"**Service:** {result['service']}")
-                st.write(f"**Severity:** {result['severity']}")
-                st.write(f"**Evidence Found:** {result['evidence_count']}")
-                st.write(f"**Status:** {result['status']}")
-                st.write(f"**Confidence:** {result['confidence']}")
+                    st.write("### Investigation Results")
 
-                st.write("### Root Cause Hypothesis")
+                    st.write(
+                        f"**Incident ID:** {result['incident_id']}"
+                    )
 
-                st.info(result["root_cause_hypothesis"])
+                    st.write(
+                        f"**Service:** {result['service']}"
+                    )
 
-                st.write("### Saved Report")
+                    st.write(
+                        f"**Severity:** {result['severity']}"
+                    )
 
-                st.code(result["report_path"])
+                    st.write(
+                        f"**Evidence Found:** {result['evidence_count']}"
+                    )
 
-            except FileExistsError as error:
+                    st.write(
+                        f"**Status:** {result['status']}"
+                    )
 
-                st.error(str(error))
+                    st.write(
+                        f"**Confidence:** {result['confidence']}"
+                    )
 
-            except Exception as error:
+                    st.write("### Root Cause Hypothesis")
 
-                st.error(f"Investigation failed: {error}")
+                    st.info(
+                        result["root_cause_hypothesis"]
+                    )
+
+                    st.write("### Saved Report")
+
+                    st.code(result["report_path"])
+
+                except FileExistsError as error:
+
+                    st.error(str(error))
+
+                except Exception as error:
+
+                    st.error(
+                        f"Investigation failed: {error}"
+                    )
 
 
 with right_col:
@@ -169,9 +191,29 @@ with right_col:
 
             if st.button("View Selected Report"):
 
-                report_data = read_ai_report(selected_report)
+                try:
 
-                st.json(report_data)
+                    report_data = read_ai_report(
+                        selected_report
+                    )
+
+                    st.success(
+                        "Report loaded successfully!"
+                    )
+
+                    st.json(report_data)
+
+                except ValueError as error:
+
+                    st.error(
+                        f"Unable to read report: {error}"
+                    )
+
+                except FileNotFoundError as error:
+
+                    st.error(
+                        f"Report not found: {error}"
+                    )
 
     else:
 

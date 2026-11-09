@@ -55,8 +55,14 @@ def read_ai_report(incident_id: str) -> dict:
             f"Report not found for incident: {incident_id}"
         )
 
-    with report_path.open("r", encoding="utf-8") as file:
-        report_data = json.load(file)
+    try:
+        with report_path.open("r", encoding="utf-8") as file:
+            report_data = json.load(file)
+
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"Report contains invalid JSON: {incident_id}"
+        ) from error
 
     return report_data
 
@@ -70,8 +76,12 @@ def list_ai_reports() -> list[dict]:
 
     for report_path in sorted(REPORT_DIR.glob("*.json")):
 
-        with report_path.open("r", encoding="utf-8") as file:
-            report_data = json.load(file)
+        try:
+            with report_path.open("r", encoding="utf-8") as file:
+                report_data = json.load(file)
+
+        except json.JSONDecodeError:
+            continue
 
         reports.append({
             "incident_id": report_data.get("incident_id"),

@@ -1,6 +1,6 @@
 
 import app.report_storage as report_storage
-
+import json
 import pytest
 
 from app.models import AIInvestigation
@@ -63,3 +63,27 @@ def test_read_missing_report(tmp_path, monkeypatch):
         match="Report not found"
     ):
         report_storage.read_ai_report("TEST-999")
+
+def test_read_corrupted_report(tmp_path, monkeypatch):
+
+    # Step 1: Use temporary report storage
+    monkeypatch.setattr(
+        report_storage,
+        "REPORT_DIR",
+        tmp_path
+    )
+
+    # Step 2: Create a corrupted JSON report
+    corrupted_file = tmp_path / "TEST-301.json"
+
+    corrupted_file.write_text(
+        '{"incident_id": "TEST-301", invalid json',
+        encoding="utf-8"
+    )
+
+    # Step 3: Verify clear error handling
+    with pytest.raises(
+        ValueError,
+        match="Report contains invalid JSON"
+    ):
+        report_storage.read_ai_report("TEST-301")
