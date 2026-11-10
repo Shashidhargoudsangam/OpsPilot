@@ -1,5 +1,5 @@
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing import Literal
 
 
@@ -8,6 +8,18 @@ class Incident(BaseModel):
     service: str
     severity: Literal["low", "medium", "high", "critical"]
     summary: str
+
+    @field_validator("incident_id", "service", "summary")
+    @classmethod
+    def validate_required_text(cls, value: str) -> str:
+
+        value = value.strip()
+
+        if not value:
+            raise ValueError("This field cannot be empty or whitespace.")
+
+        return value
+
 
 class Evidence(BaseModel):
     source: Literal["logs", "metrics", "runbook"]
@@ -20,6 +32,7 @@ class IncidentReport(BaseModel):
     root_cause_hypothesis: str
     evidence: list[Evidence]
     recommendations: list[str]
+
 
 class AIInvestigation(BaseModel):
     root_cause_hypothesis: str
