@@ -20,6 +20,17 @@ class Incident(BaseModel):
 
         return value
 
+    @field_validator("summary")
+    @classmethod
+    def validate_summary_length(cls, value: str) -> str:
+
+        if len(value) > 2000:
+            raise ValueError(
+                "Incident summary cannot exceed 2000 characters."
+            )
+
+        return value
+
 
 class Evidence(BaseModel):
     source: Literal["logs", "metrics", "runbook"]
