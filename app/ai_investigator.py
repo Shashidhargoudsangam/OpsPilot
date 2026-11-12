@@ -53,7 +53,7 @@ def investigate_with_ai(ai_input: dict) -> AIInvestigation:
             )
         )
 
-    # Step 2: Prepare the AI prompt when evidence exists
+    # Step 2: Prepare the AI prompt
 
     prompt = f"""
     You are OpsPilot, an AI incident investigator.
@@ -96,13 +96,28 @@ def investigate_with_ai(ai_input: dict) -> AIInvestigation:
             options={"temperature": 0}
         )
 
-        # Step 4: Validate the AI response
+        # Step 4: Safely extract the AI response
+
+        try:
+            response_content = response["message"]["content"]
+
+        except (KeyError, TypeError) as error:
+            raise RuntimeError(
+                "Ollama returned an unexpected response structure."
+            ) from error
+
+        if not isinstance(response_content, str):
+            raise RuntimeError(
+                "Ollama returned an unexpected response structure."
+            )
+
+        # Step 5: Validate the AI response
 
         ai_result = AIInvestigation.model_validate_json(
-            response["message"]["content"]
+            response_content
         )
 
-        # Step 5: Verify that AI used only supplied evidence
+        # Step 6: Verify supplied evidence
 
         unsupported_evidence = [
             item

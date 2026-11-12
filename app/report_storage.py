@@ -34,14 +34,27 @@ def save_ai_report(
         "ai_investigation": ai_report.model_dump()
     }
 
+    file_created = False
+
     try:
         with report_path.open("x", encoding="utf-8") as file:
+            file_created = True
             json.dump(report_data, file, indent=4)
 
     except FileExistsError:
         raise FileExistsError(
             f"Report already exists for incident: {incident_id}"
         )
+
+    except OSError:
+        # Remove an incomplete report after a writing failure
+        if file_created:
+            try:
+                report_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+        raise
 
     return report_path
 
