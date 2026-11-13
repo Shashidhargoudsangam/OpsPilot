@@ -1,9 +1,19 @@
 
+import logging
 import streamlit as st
 
+from app.logger import setup_logging
 from app.models import Incident
 from app.incident_manager import process_incident
 from app.report_storage import list_ai_reports, read_ai_report
+
+
+# Initialize central logging
+setup_logging()
+
+logger = logging.getLogger(__name__)
+
+logger.info("OpsPilot dashboard started")
 
 
 st.set_page_config(
@@ -150,9 +160,18 @@ with left_col:
 
                 except FileExistsError as error:
 
+                    logger.warning(
+                        "Duplicate incident submission: %s",
+                        error
+                    )
+
                     st.error(str(error))
 
                 except Exception as error:
+
+                    logger.exception(
+                        "Incident investigation failed"
+                    )
 
                     st.error(
                         f"Investigation failed: {error}"
@@ -205,11 +224,21 @@ with right_col:
 
                 except ValueError as error:
 
+                    logger.error(
+                        "Unable to read report: %s",
+                        error
+                    )
+
                     st.error(
                         f"Unable to read report: {error}"
                     )
 
                 except FileNotFoundError as error:
+
+                    logger.error(
+                        "Report not found: %s",
+                        error
+                    )
 
                     st.error(
                         f"Report not found: {error}"

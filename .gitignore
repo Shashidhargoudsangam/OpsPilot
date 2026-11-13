@@ -1,3 +1,4 @@
+
 # Python virtual environment
 .venv/
 
@@ -12,8 +13,13 @@ __pycache__/
 # Generated reports
 reports/
 
+# Generated application logs
+logs/
+opspilot.log
+
 # macOS files
 .DS_Store
+
 # Test coverage artifacts
 .coverage
 htmlcov/
