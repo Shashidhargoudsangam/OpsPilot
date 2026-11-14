@@ -1,0 +1,263 @@
+[
+    {
+        "model": "qwen3:latest",
+        "case_id": "BENCH-001",
+        "title": "Database Connection Failure",
+        "response_time_seconds": 39.079,
+        "schema_valid": true,
+        "evidence_grounded": true,
+        "unsupported_evidence": [],
+        "investigation": {
+            "root_cause_hypothesis": "The payment service is unable to establish a database connection due to a network issue, configuration error, or database unavailability, leading to HTTP 500 errors in the Payment API.",
+            "supporting_evidence": [
+                "Database connection failed",
+                "Connection timeout after 30 seconds",
+                "Payment API returned HTTP 500"
+            ],
+            "recommendations": [
+                "Verify database server availability and network connectivity between the payment service and database.",
+                "Check database credentials and configuration settings for the payment service.",
+                "Review database server logs for errors or resource exhaustion (e.g., high CPU/memory).",
+                "Investigate if firewall rules or security groups are blocking the connection."
+            ],
+            "confidence": "medium",
+            "uncertainty": "The exact cause of the connection timeout (network issue, database downtime, or configuration error) requires further verification. Additional logs or network diagnostics would clarify the root cause."
+        },
+        "validation_error": null,
+        "error": null,
+        "execution_type": "llm"
+    },
+    {
+        "model": "qwen3:latest",
+        "case_id": "BENCH-002",
+        "title": "HTTP 500 Errors",
+        "response_time_seconds": 35.533,
+        "schema_valid": true,
+        "evidence_grounded": true,
+        "unsupported_evidence": [],
+        "investigation": {
+            "root_cause_hypothesis": "The HTTP 500 errors are likely caused by a failure in database query execution during order processing, though further verification is required to confirm the exact cause.",
+            "supporting_evidence": [
+                "POST /orders returned HTTP 500",
+                "Database query execution failed",
+                "Order processing request failed"
+            ],
+            "recommendations": [
+                "Check database connection stability and query logs for specific error details.",
+                "Validate application logs to identify if the query failure is due to syntax errors, resource constraints, or deadlocks.",
+                "Implement circuit breakers or retries for database operations to prevent cascading failures.",
+                "Monitor database performance metrics to rule out resource exhaustion (e.g., CPU, memory, disk I/O)."
+            ],
+            "confidence": "medium",
+            "uncertainty": "The exact cause of the database query failure (e.g., invalid query, connection issues, or backend errors) requires further investigation. Additional logs or error details would clarify whether the root cause is a transient issue or a persistent system failure."
+        },
+        "validation_error": null,
+        "error": null,
+        "execution_type": "llm"
+    },
+    {
+        "model": "qwen3:latest",
+        "case_id": "BENCH-003",
+        "title": "Service Timeout",
+        "response_time_seconds": 44.323,
+        "schema_valid": true,
+        "evidence_grounded": true,
+        "unsupported_evidence": [],
+        "investigation": {
+            "root_cause_hypothesis": "Notification delays are caused by a combination of message queue processing delays and worker response time exceeding thresholds, leading to request timeouts.",
+            "supporting_evidence": [
+                "Notification request timed out after 60 seconds",
+                "Message queue processing delay detected",
+                "Worker response time exceeded threshold"
+            ],
+            "recommendations": [
+                "Investigate message queue health and capacity to identify bottlenecks",
+                "Monitor worker performance metrics to detect resource constraints or failures",
+                "Review timeout configurations to ensure they align with expected processing times",
+                "Implement additional logging to correlate queue delays with worker response times"
+            ],
+            "confidence": "medium",
+            "uncertainty": "The exact contribution of message queue delays versus worker performance issues to the timeout cannot be determined without further analysis. Additional data is needed to isolate the primary root cause."
+        },
+        "validation_error": null,
+        "error": null,
+        "execution_type": "llm"
+    },
+    {
+        "model": "qwen3:latest",
+        "case_id": "BENCH-004",
+        "title": "Memory Exhaustion",
+        "response_time_seconds": 54.609,
+        "schema_valid": true,
+        "evidence_grounded": true,
+        "unsupported_evidence": [],
+        "investigation": {
+            "root_cause_hypothesis": "The inventory service crashed due to a memory leak or insufficient memory allocation, leading to an out-of-memory condition and subsequent container restart.",
+            "supporting_evidence": [
+                "Memory usage reached 98 percent",
+                "Application terminated due to out of memory",
+                "Container restarted unexpectedly"
+            ],
+            "recommendations": [
+                "Monitor memory usage trends to identify potential memory leaks.",
+                "Increase memory allocation for the container if feasible.",
+                "Review application code for memory management issues.",
+                "Check container restart policies and configure appropriate thresholds.",
+                "Implement proactive memory usage alerts to prevent future out-of-memory events."
+            ],
+            "confidence": "high",
+            "uncertainty": "The container restart could have been triggered by factors other than the memory issue, though the evidence strongly correlates the restart with the out-of-memory event. Further verification is needed to confirm if the restart was a direct result of the memory exhaustion or an unrelated system-level action."
+        },
+        "validation_error": null,
+        "error": null,
+        "execution_type": "llm"
+    },
+    {
+        "model": "qwen3:latest",
+        "case_id": "BENCH-005",
+        "title": "Insufficient Evidence",
+        "response_time_seconds": 0,
+        "schema_valid": true,
+        "evidence_grounded": true,
+        "unsupported_evidence": [],
+        "investigation": {
+            "root_cause_hypothesis": "Insufficient evidence to determine the root cause.",
+            "supporting_evidence": [],
+            "recommendations": [
+                "Collect relevant application logs.",
+                "Check service health and metrics."
+            ],
+            "confidence": "low",
+            "uncertainty": "No evidence was supplied."
+        },
+        "error": null,
+        "execution_type": "deterministic_no_evidence"
+    },
+    {
+        "model": "llama3.2:3b",
+        "case_id": "BENCH-001",
+        "title": "Database Connection Failure",
+        "response_time_seconds": 6.083,
+        "schema_valid": true,
+        "evidence_grounded": true,
+        "unsupported_evidence": [],
+        "investigation": {
+            "root_cause_hypothesis": "The application is unable to connect to the database due to a connection timeout.",
+            "supporting_evidence": [
+                "Database connection failed",
+                "Connection timeout after 30 seconds"
+            ],
+            "recommendations": [
+                "Verify the database connection settings and ensure the connection timeout is set correctly.",
+                "Check the database for any issues or errors that may be preventing the connection."
+            ],
+            "confidence": "medium",
+            "uncertainty": "The root cause may be related to the database connection, but further investigation is needed to confirm."
+        },
+        "validation_error": null,
+        "error": null,
+        "execution_type": "llm"
+    },
+    {
+        "model": "llama3.2:3b",
+        "case_id": "BENCH-002",
+        "title": "HTTP 500 Errors",
+        "response_time_seconds": 4.438,
+        "schema_valid": true,
+        "evidence_grounded": true,
+        "unsupported_evidence": [],
+        "investigation": {
+            "root_cause_hypothesis": "Database query execution failed due to a high volume of concurrent requests.",
+            "supporting_evidence": [
+                "POST /orders returned HTTP 500",
+                "Database query execution failed",
+                "Order processing request failed"
+            ],
+            "recommendations": [
+                "Investigate database query performance and optimize for concurrent requests.",
+                "Implement load balancing to distribute incoming requests across multiple servers.",
+                "Monitor system resources to ensure they can handle the current load."
+            ],
+            "confidence": "medium",
+            "uncertainty": "High due to lack of direct evidence linking the high volume of concurrent requests to the HTTP 500 errors."
+        },
+        "validation_error": null,
+        "error": null,
+        "execution_type": "llm"
+    },
+    {
+        "model": "llama3.2:3b",
+        "case_id": "BENCH-003",
+        "title": "Service Timeout",
+        "response_time_seconds": 4.773,
+        "schema_valid": true,
+        "evidence_grounded": true,
+        "unsupported_evidence": [],
+        "investigation": {
+            "root_cause_hypothesis": "Message queue processing delay detected",
+            "supporting_evidence": [
+                "Notification request timed out after 60 seconds",
+                "Message queue processing delay detected",
+                "Worker response time exceeded threshold"
+            ],
+            "recommendations": [
+                "Investigate message queue processing delay",
+                "Verify worker response time threshold",
+                "Optimize notification request timeouts"
+            ],
+            "confidence": "medium",
+            "uncertainty": "Message queue processing delay detected is a plausible root cause, but further investigation is needed to confirm the exact cause of the delay."
+        },
+        "validation_error": null,
+        "error": null,
+        "execution_type": "llm"
+    },
+    {
+        "model": "llama3.2:3b",
+        "case_id": "BENCH-004",
+        "title": "Memory Exhaustion",
+        "response_time_seconds": 5.902,
+        "schema_valid": true,
+        "evidence_grounded": true,
+        "unsupported_evidence": [],
+        "investigation": {
+            "root_cause_hypothesis": "The root cause hypothesis is that the high memory consumption led to the application termination, which in turn caused the container to restart unexpectedly.",
+            "supporting_evidence": [
+                "Memory usage reached 98 percent",
+                "Application terminated due to out of memory",
+                "Container restarted unexpectedly"
+            ],
+            "recommendations": [
+                "Monitor memory usage in real-time to prevent similar incidents.",
+                "Review the application's memory allocation and consider optimizing it.",
+                "Implement a more robust container restart mechanism to prevent unexpected restarts."
+            ],
+            "confidence": "medium",
+            "uncertainty": "The incident's root cause is not fully understood, and further investigation is required to determine the exact cause."
+        },
+        "validation_error": null,
+        "error": null,
+        "execution_type": "llm"
+    },
+    {
+        "model": "llama3.2:3b",
+        "case_id": "BENCH-005",
+        "title": "Insufficient Evidence",
+        "response_time_seconds": 0,
+        "schema_valid": true,
+        "evidence_grounded": true,
+        "unsupported_evidence": [],
+        "investigation": {
+            "root_cause_hypothesis": "Insufficient evidence to determine the root cause.",
+            "supporting_evidence": [],
+            "recommendations": [
+                "Collect relevant application logs.",
+                "Check service health and metrics."
+            ],
+            "confidence": "low",
+            "uncertainty": "No evidence was supplied."
+        },
+        "error": null,
+        "execution_type": "deterministic_no_evidence"
+    }
+]
