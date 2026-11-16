@@ -3,7 +3,9 @@ import logging
 import ollama
 
 from pydantic import ValidationError
+
 from app.models import Incident, Evidence, AIInvestigation
+from app.model_selector import select_model
 
 
 logger = logging.getLogger(__name__)
@@ -26,6 +28,115 @@ def prepare_ai_input(
     }
 
     return ai_input
+
+
+def _investigate_with_model(
+    model: str,
+    prompt: str,
+    supplied_evidence: list[str],
+    incident_id: str
+) -> AIInvestigation:
+
+    # Step 1: Call Ollama
+
+    try:
+
+        response = ollama.chat(
+            model=model,
+            messages=[
+                {
+                    "role": "user",
+                    "content": prompt
+                }
+            ],
+            format=AIInvestigation.model_json_schema(),
+            options={"temperature": 0}
+        )
+
+    except ollama.RequestError:
+
+        logger.error(
+            "Ollama connection failed | Incident: %s",
+            incident_id
+        )
+
+        raise
+
+    except ollama.ResponseError:
+
+        logger.error(
+            "Ollama model error | Incident: %s",
+            incident_id
+        )
+
+        raise
+
+    # Step 2: Extract AI response safely
+
+    try:
+
+        response_content = response["message"]["content"]
+
+    except (KeyError, TypeError) as error:
+
+        logger.error(
+            "Invalid Ollama response structure | Incident: %s",
+            incident_id
+        )
+
+        raise RuntimeError(
+            "Ollama returned an unexpected response structure."
+        ) from error
+
+    if not isinstance(response_content, str):
+
+        logger.error(
+            "Invalid Ollama response structure | Incident: %s",
+            incident_id
+        )
+
+        raise RuntimeError(
+            "Ollama returned an unexpected response structure."
+        )
+
+    # Step 3: Validate AI response using Pydantic
+
+    try:
+
+        ai_result = AIInvestigation.model_validate_json(
+            response_content
+        )
+
+    except ValidationError:
+
+        logger.error(
+            "AI response validation failed | Incident: %s",
+            incident_id
+        )
+
+        raise
+
+    # Step 4: Verify evidence grounding
+
+    unsupported_evidence = [
+        item
+        for item in ai_result.supporting_evidence
+        if item not in supplied_evidence
+    ]
+
+    if unsupported_evidence:
+
+        logger.error(
+            "AI returned unsupported evidence | Incident: %s",
+            incident_id
+        )
+
+        raise RuntimeError(
+            "AI cited evidence that was not supplied: "
+            f"{unsupported_evidence}"
+        )
+
+    return ai_result
 
 
 def investigate_with_ai(ai_input: dict) -> AIInvestigation:
@@ -69,7 +180,21 @@ def investigate_with_ai(ai_input: dict) -> AIInvestigation:
             )
         )
 
-    # Step 2: Prepare the AI prompt
+    # Step 2: Select models based on incident severity
+
+    severity = ai_input.get("severity", "medium")
+
+    primary_model, fallback_model = select_model(severity)
+
+    logger.info(
+        "Model routing selected | Incident: %s | "
+        "Primary: %s | Fallback: %s",
+        incident_id,
+        primary_model,
+        fallback_model
+    )
+
+    # Step 3: Prepare AI investigation prompt
 
     prompt = f"""
     You are OpsPilot, an AI incident investigator.
@@ -96,111 +221,108 @@ def investigate_with_ai(ai_input: dict) -> AIInvestigation:
     - Keep confidence proportional to the evidence.
     """
 
-    # Step 3: Ask Qwen3 to investigate
+    # Step 4: Try primary model and fallback model
 
-    try:
+    models_to_try = [
+        primary_model,
+        fallback_model
+    ]
 
-        response = ollama.chat(
-            model="qwen3:latest",
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ],
-            format=AIInvestigation.model_json_schema(),
-            options={"temperature": 0}
-        )
+    errors = []
 
-        # Step 4: Safely extract the AI response
+    for attempt, model in enumerate(models_to_try):
 
         try:
-            response_content = response["message"]["content"]
 
-        except (KeyError, TypeError) as error:
-
-            logger.error(
-                "Invalid Ollama response structure | Incident: %s",
-                incident_id
+            logger.info(
+                "AI model attempt %s | Incident: %s | Model: %s",
+                attempt + 1,
+                incident_id,
+                model
             )
 
-            raise RuntimeError(
-                "Ollama returned an unexpected response structure."
-            ) from error
-
-        if not isinstance(response_content, str):
-
-            logger.error(
-                "Invalid Ollama response structure | Incident: %s",
-                incident_id
+            ai_result = _investigate_with_model(
+                model=model,
+                prompt=prompt,
+                supplied_evidence=supplied_evidence,
+                incident_id=incident_id
             )
 
-            raise RuntimeError(
-                "Ollama returned an unexpected response structure."
+            logger.info(
+                "AI investigation completed | Incident: %s | Model: %s",
+                incident_id,
+                model
             )
 
-        # Step 5: Validate the AI response
+            return ai_result
 
-        ai_result = AIInvestigation.model_validate_json(
-            response_content
+        except (
+            ollama.ResponseError,
+            ollama.RequestError,
+            ValidationError,
+            RuntimeError
+        ) as error:
+
+            errors.append(error)
+
+            if attempt == 0:
+
+                logger.warning(
+                    "Primary model failed | Incident: %s | "
+                    "Model: %s | Trying fallback: %s | Error: %s",
+                    incident_id,
+                    model,
+                    fallback_model,
+                    error
+                )
+
+            else:
+
+                logger.error(
+                    "Fallback model failed | Incident: %s | "
+                    "Model: %s | Error: %s",
+                    incident_id,
+                    model,
+                    error
+                )
+
+    # Step 5: Both models failed
+
+    logger.error(
+        "All AI models failed | Incident: %s",
+        incident_id
+    )
+
+    primary_error = errors[0]
+    fallback_error = errors[1]
+
+    # Preserve specific error messages
+
+    if isinstance(fallback_error, ollama.RequestError):
+
+        message = (
+            f"Cannot connect to Ollama: {fallback_error}"
         )
 
-        # Step 6: Verify supplied evidence
+    elif isinstance(fallback_error, ollama.ResponseError):
 
-        unsupported_evidence = [
-            item
-            for item in ai_result.supporting_evidence
-            if item not in supplied_evidence
-        ]
-
-        if unsupported_evidence:
-
-            logger.error(
-                "AI returned unsupported evidence | Incident: %s",
-                incident_id
-            )
-
-            raise RuntimeError(
-                "AI cited evidence that was not supplied: "
-                f"{unsupported_evidence}"
-            )
-
-        logger.info(
-            "AI investigation completed | Incident: %s",
-            incident_id
+        message = (
+            f"Ollama model error: {fallback_error}"
         )
 
-        return ai_result
+    elif isinstance(fallback_error, ValidationError):
 
-    except ollama.ResponseError as error:
-
-        logger.error(
-            "Ollama model error | Incident: %s",
-            incident_id
+        message = (
+            "AI returned invalid investigation data: "
+            f"{fallback_error}"
         )
 
-        raise RuntimeError(
-            f"Ollama model error: {error}"
-        ) from error
+    else:
 
-    except ValidationError as error:
-
-        logger.error(
-            "AI response validation failed | Incident: %s",
-            incident_id
+        message = (
+            "AI investigation failed with both models. "
+            f"Primary error: {primary_error}. "
+            f"Fallback error: {fallback_error}."
         )
 
-        raise RuntimeError(
-            f"AI returned invalid investigation data: {error}"
-        ) from error
-
-    except ollama.RequestError as error:
-
-        logger.error(
-            "Ollama connection failed | Incident: %s",
-            incident_id
-        )
-
-        raise RuntimeError(
-            f"Cannot connect to Ollama: {error}"
-        ) from error
+    raise RuntimeError(message) from fallback_error
