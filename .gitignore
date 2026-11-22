@@ -23,3 +23,6 @@ opspilot.log
 # Test coverage artifacts
 .coverage
 htmlcov/
+
+# Generated AI benchmark results
+benchmarks/results/
