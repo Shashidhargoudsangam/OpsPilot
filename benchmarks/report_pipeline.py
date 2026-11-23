@@ -1,6 +1,8 @@
 """Run benchmarks and generate structured reports."""
 
 from pathlib import Path
+from datetime import datetime, timezone
+from uuid import uuid4
 
 from benchmarks.automated_runner import run_benchmark_suite
 from benchmarks.model_summary import summarize_models
@@ -14,15 +16,24 @@ def generate_benchmark_report(
     models: list[str],
     cases: list[dict],
     output_dir: str,
+    repeats: int = 1,
 ) -> dict:
     """Run benchmarks and save detailed and summary reports."""
 
-    results = run_benchmark_suite(models, cases)
+    results = run_benchmark_suite(models, cases, repeats=repeats)
 
     summary = summarize_models(results)
 
-    directory = Path(output_dir)
-    directory.mkdir(parents=True, exist_ok=True)
+    base_directory = Path(output_dir)
+
+    # Preserve previous benchmark reports.
+    timestamp = datetime.now(timezone.utc).strftime(
+        "%Y%m%d_%H%M%S_%f"
+    )
+    run_id = f"run_{timestamp}_{uuid4().hex[:8]}"
+
+    directory = base_directory / run_id
+    directory.mkdir(parents=True, exist_ok=False)
 
     results_json = export_results_json(
         results,

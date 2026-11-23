@@ -94,3 +94,80 @@ def test_empty_pipeline(tmp_path):
 
     with open(report["summary_json"], encoding="utf-8") as file:
         assert json.load(file) == []
+
+
+def test_reports_do_not_overwrite_previous_runs(tmp_path):
+    """Two benchmark executions must preserve separate reports."""
+    import json
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from benchmarks.report_pipeline import generate_benchmark_report
+
+    fake_results = [{
+        "model": "test-model",
+        "case_id": "BENCH-001",
+        "execution_type": "llm",
+        "quality_status": "evaluated",
+        "schema_valid": True,
+        "error": None,
+        "response_time_seconds": 2.5,
+        "quality_evaluation": {
+            "overall_quality_score": 90
+        },
+    }]
+
+    with patch(
+        "benchmarks.report_pipeline.run_benchmark_suite",
+        return_value=fake_results,
+    ):
+        first = generate_benchmark_report(
+            models=["test-model"],
+            cases=[{"case_id": "BENCH-001"}],
+            output_dir=str(tmp_path),
+        )
+
+        second = generate_benchmark_report(
+            models=["test-model"],
+            cases=[{"case_id": "BENCH-001"}],
+            output_dir=str(tmp_path),
+        )
+
+    first_json = Path(first["results_json"])
+    second_json = Path(second["results_json"])
+
+    # Both reports must have different paths.
+    assert first_json != second_json
+
+    # Both reports must still exist.
+    assert first_json.exists()
+    assert second_json.exists()
+
+    # All three output files must exist for both runs.
+    for report in [first, second]:
+        assert Path(report["results_json"]).exists()
+        assert Path(report["results_csv"]).exists()
+        assert Path(report["summary_json"]).exists()
+
+    # Verify the saved benchmark data.
+    first_data = json.loads(first_json.read_text())
+    second_data = json.loads(second_json.read_text())
+
+    assert len(first_data) == 1
+    assert len(second_data) == 1
+
+    assert first_data[0]["case_id"] == "BENCH-001"
+    assert second_data[0]["case_id"] == "BENCH-001"
+
+    # Two unique run directories must exist.
+    run_directories = [
+        path
+        for path in tmp_path.iterdir()
+        if path.is_dir()
+    ]
+
+    assert len(run_directories) == 2
+    assert all(
+        directory.name.startswith("run_")
+        for directory in run_directories
+    )

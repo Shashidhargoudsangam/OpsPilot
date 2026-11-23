@@ -123,3 +123,87 @@ def test_custom_output_directory():
 
     assert kwargs["output_dir"] == "custom/reports"
     assert len(kwargs["cases"]) == 1
+
+
+def test_custom_repeat_count():
+    """CLI forwards the requested repeat count."""
+    arguments = [
+        "opspilot",
+        "--models",
+        "llama3.2:3b",
+        "--cases",
+        "BENCH-001",
+        "--repeat",
+        "3",
+    ]
+
+    with (
+        patch.object(sys, "argv", arguments),
+        patch(
+            "benchmarks.cli.generate_benchmark_report"
+        ) as mock_report,
+    ):
+        mock_report.return_value = {
+            "total_results": 3,
+            "models_summarized": 1,
+            "results_json": "results.json",
+            "results_csv": "results.csv",
+            "summary_json": "summary.json",
+        }
+
+        main()
+
+    kwargs = mock_report.call_args.kwargs
+
+    assert kwargs["repeats"] == 3
+    assert kwargs["models"] == ["llama3.2:3b"]
+    assert len(kwargs["cases"]) == 1
+
+
+def test_invalid_repeat_count():
+    """Zero and negative repeat counts must be rejected."""
+    for invalid in ["0", "-2"]:
+        arguments = [
+            "opspilot",
+            "--repeat",
+            invalid,
+        ]
+
+        with (
+            patch.object(sys, "argv", arguments),
+            patch(
+                "benchmarks.cli.generate_benchmark_report"
+            ) as mock_report,
+        ):
+            with pytest.raises(SystemExit) as error:
+                main()
+
+        assert error.value.code == 2
+        mock_report.assert_not_called()
+
+
+def test_default_repeat_count():
+    """CLI uses one repeat when no repeat count is supplied."""
+    arguments = [
+        "opspilot",
+        "--cases",
+        "BENCH-001",
+    ]
+
+    with (
+        patch.object(sys, "argv", arguments),
+        patch(
+            "benchmarks.cli.generate_benchmark_report"
+        ) as mock_report,
+    ):
+        mock_report.return_value = {
+            "total_results": 1,
+            "models_summarized": 1,
+            "results_json": "results.json",
+            "results_csv": "results.csv",
+            "summary_json": "summary.json",
+        }
+
+        main()
+
+    assert mock_report.call_args.kwargs["repeats"] == 1

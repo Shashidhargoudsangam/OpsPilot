@@ -33,7 +33,17 @@ def main():
         help="Directory where reports will be saved",
     )
 
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="Number of runs per model and scenario (default: 1)",
+    )
+
     args = parser.parse_args()
+
+    if args.repeat < 1:
+        parser.error("--repeat must be a positive integer")
 
     if args.cases is None:
         selected_cases = BENCHMARK_CASES
@@ -62,6 +72,7 @@ def main():
 
     print("\n===== OPSPILOT AI BENCHMARK =====")
     print("Models:", ", ".join(args.models))
+    print("Repeats:", args.repeat)
     print(
         "Cases:",
         ", ".join(case["case_id"] for case in selected_cases),
@@ -71,6 +82,7 @@ def main():
         models=args.models,
         cases=selected_cases,
         output_dir=args.output_dir,
+        repeats=args.repeat,
     )
 
     print("\n===== BENCHMARK COMPLETED =====")

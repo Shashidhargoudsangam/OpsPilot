@@ -1,6 +1,7 @@
 """Summarize real AI benchmark results by model."""
 
 from collections import defaultdict
+from statistics import median, stdev
 
 
 def summarize_models(results: list[dict]) -> list[dict]:
@@ -61,6 +62,33 @@ def summarize_models(results: list[dict]) -> list[dict]:
             "failed_runs": failed_runs,
             "average_quality_score": average_quality,
             "average_response_time_seconds": average_time,
+            "success_rate_percent": round(
+                successful_runs / total_runs * 100, 2
+            ),
+            "median_quality_score": (
+                round(median(scores), 2) if scores else None
+            ),
+            "minimum_quality_score": (
+                round(min(scores), 2) if scores else None
+            ),
+            "maximum_quality_score": (
+                round(max(scores), 2) if scores else None
+            ),
+            "quality_std_dev": (
+                round(stdev(scores), 2) if len(scores) >= 2 else None
+            ),
+            "median_response_time_seconds": (
+                round(median(times), 3) if times else None
+            ),
+            "minimum_response_time_seconds": (
+                round(min(times), 3) if times else None
+            ),
+            "maximum_response_time_seconds": (
+                round(max(times), 3) if times else None
+            ),
+            "response_time_std_dev_seconds": (
+                round(stdev(times), 3) if len(times) >= 2 else None
+            ),
         })
 
     return summaries
