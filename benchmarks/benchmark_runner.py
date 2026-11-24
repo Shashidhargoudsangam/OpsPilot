@@ -97,10 +97,6 @@ def evaluate_response(response_content, supplied_evidence):
 def run_benchmark(model, case):
     """Run one incident scenario against one model."""
 
-    print(
-        f"\nRunning {case['case_id']} with {model}..."
-    )
-
     supplied_evidence = case["evidence"]
 
     # Handle insufficient evidence consistently
@@ -209,6 +205,10 @@ def main():
         print("=" * 50)
 
         for case in BENCHMARK_CASES:
+
+            print(
+                f"\nRunning {case['case_id']} with {model}..."
+            )
 
             result = run_benchmark(model, case)
 

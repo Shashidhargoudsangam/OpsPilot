@@ -171,3 +171,191 @@ def test_reports_do_not_overwrite_previous_runs(tmp_path):
         directory.name.startswith("run_")
         for directory in run_directories
     )
+
+
+def test_scenario_comparison_report(tmp_path):
+    """The pipeline should export scenario-level model statistics."""
+
+    import json
+    from pathlib import Path
+    from unittest.mock import patch
+
+    results = []
+
+    samples = [
+        ("model-a", "BENCH-001", 90, 3.0),
+        ("model-b", "BENCH-001", 100, 40.0),
+        ("model-a", "BENCH-002", 95, 4.0),
+        ("model-b", "BENCH-002", 85, 35.0),
+    ]
+
+    for model, case_id, score, duration in samples:
+
+        results.append({
+            "model": model,
+            "case_id": case_id,
+            "execution_type": "llm",
+            "schema_valid": True,
+            "quality_status": "evaluated",
+            "quality_evaluation": {
+                "overall_quality_score": score,
+            },
+            "response_time_seconds": duration,
+            "error": None,
+        })
+
+    with patch(
+        "benchmarks.report_pipeline.run_benchmark_suite",
+        return_value=results,
+    ):
+        report = generate_benchmark_report(
+            models=["model-a", "model-b"],
+            cases=[
+                {"case_id": "BENCH-001"},
+                {"case_id": "BENCH-002"},
+            ],
+            output_dir=str(tmp_path),
+        )
+
+    assert report["total_results"] == 4
+    assert report["models_summarized"] == 2
+    assert report["scenarios_compared"] == 2
+
+    comparison_path = Path(report["comparison_json"])
+
+    assert comparison_path.exists()
+    assert comparison_path.name == "scenario_comparison.json"
+
+    comparisons = json.loads(
+        comparison_path.read_text(encoding="utf-8")
+    )
+
+    assert len(comparisons) == 2
+
+    first = comparisons[0]
+
+    assert first["case_id"] == "BENCH-001"
+    assert first["models_compared"] == 2
+    assert first["total_runs"] == 2
+
+    models = {
+        item["model"]: item
+        for item in first["model_statistics"]
+    }
+
+    assert models["model-a"]["average_quality_score"] == 90
+    assert models["model-b"]["average_quality_score"] == 100
+
+    assert models["model-a"][
+        "average_response_time_seconds"
+    ] == 3.0
+
+    assert models["model-b"][
+        "average_response_time_seconds"
+    ] == 40.0
+
+    report_files = {
+        path.name
+        for path in comparison_path.parent.iterdir()
+    }
+
+    assert report_files == {
+        "benchmark_results.json",
+        "benchmark_results.csv",
+        "model_summary.json",
+        "scenario_comparison.json",
+    }
+
+
+def test_empty_scenario_comparison_report(tmp_path):
+    """Empty benchmark sessions should export an empty comparison."""
+
+    import json
+    from pathlib import Path
+    from unittest.mock import patch
+
+    with patch(
+        "benchmarks.report_pipeline.run_benchmark_suite",
+        return_value=[],
+    ):
+        report = generate_benchmark_report(
+            models=[],
+            cases=[],
+            output_dir=str(tmp_path),
+        )
+
+    assert report["scenarios_compared"] == 0
+
+    comparison_path = Path(report["comparison_json"])
+
+    assert comparison_path.exists()
+
+    assert json.loads(
+        comparison_path.read_text(encoding="utf-8")
+    ) == []
+
+
+def test_comparison_reports_are_preserved(tmp_path):
+    """New benchmark sessions must preserve previous comparisons."""
+
+    import json
+    from pathlib import Path
+    from unittest.mock import patch
+
+    def make_result(score):
+        return {
+            "model": "test-model",
+            "case_id": "BENCH-001",
+            "execution_type": "llm",
+            "schema_valid": True,
+            "quality_status": "evaluated",
+            "quality_evaluation": {
+                "overall_quality_score": score,
+            },
+            "response_time_seconds": 3.0,
+            "error": None,
+        }
+
+    with patch(
+        "benchmarks.report_pipeline.run_benchmark_suite",
+        side_effect=[
+            [make_result(90)],
+            [make_result(100)],
+        ],
+    ):
+        first = generate_benchmark_report(
+            models=["test-model"],
+            cases=[{"case_id": "BENCH-001"}],
+            output_dir=str(tmp_path),
+        )
+
+        second = generate_benchmark_report(
+            models=["test-model"],
+            cases=[{"case_id": "BENCH-001"}],
+            output_dir=str(tmp_path),
+        )
+
+    first_path = Path(first["comparison_json"])
+    second_path = Path(second["comparison_json"])
+
+    assert first_path != second_path
+    assert first_path.exists()
+    assert second_path.exists()
+
+    first_data = json.loads(
+        first_path.read_text(encoding="utf-8")
+    )
+
+    second_data = json.loads(
+        second_path.read_text(encoding="utf-8")
+    )
+
+    assert first_data[0]["model_statistics"][0][
+        "average_quality_score"
+    ] == 90
+
+    assert second_data[0]["model_statistics"][0][
+        "average_quality_score"
+    ] == 100
+
+    assert len(list(tmp_path.iterdir())) == 2

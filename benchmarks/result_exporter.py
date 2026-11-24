@@ -34,6 +34,13 @@ def export_results_csv(results: list[dict], output_path: str) -> str:
         "schema_valid",
         "execution_type",
         "error",
+        "repeat_number",
+        "title",
+        "response_time_seconds",
+        "evidence_grounded",
+        "unsupported_evidence_count",
+        "quality_gate_passed",
+        "validation_error",
     ]
 
     with path.open("w", newline="", encoding="utf-8") as file:
@@ -42,6 +49,7 @@ def export_results_csv(results: list[dict], output_path: str) -> str:
 
         for result in results:
             quality = result.get("quality_evaluation") or {}
+            unsupported = result.get("unsupported_evidence")
 
             row = {
                 "model": result.get("model"),
@@ -51,6 +59,24 @@ def export_results_csv(results: list[dict], output_path: str) -> str:
                 "schema_valid": result.get("schema_valid"),
                 "execution_type": result.get("execution_type"),
                 "error": result.get("error"),
+                "repeat_number": result.get("repeat_number"),
+                "title": result.get("title"),
+                "response_time_seconds": result.get(
+                    "response_time_seconds"
+                ),
+                "evidence_grounded": result.get(
+                    "evidence_grounded"
+                ),
+                "unsupported_evidence_count": (
+                    len(unsupported)
+                    if unsupported is not None else None
+                ),
+                "quality_gate_passed": quality.get(
+                    "quality_gate_passed"
+                ),
+                "validation_error": result.get(
+                    "validation_error"
+                ),
             }
 
             writer.writerow(row)

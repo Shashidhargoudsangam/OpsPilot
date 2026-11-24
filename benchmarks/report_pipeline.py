@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from benchmarks.automated_runner import run_benchmark_suite
 from benchmarks.model_summary import summarize_models
+from benchmarks.scenario_comparison import compare_scenarios
 from benchmarks.result_exporter import (
     export_results_csv,
     export_results_json,
@@ -23,6 +24,7 @@ def generate_benchmark_report(
     results = run_benchmark_suite(models, cases, repeats=repeats)
 
     summary = summarize_models(results)
+    comparisons = compare_scenarios(results)
 
     base_directory = Path(output_dir)
 
@@ -50,10 +52,17 @@ def generate_benchmark_report(
         str(directory / "model_summary.json"),
     )
 
+    comparison_json = export_results_json(
+        comparisons,
+        str(directory / "scenario_comparison.json"),
+    )
+
     return {
         "total_results": len(results),
         "models_summarized": len(summary),
         "results_json": results_json,
         "results_csv": results_csv,
         "summary_json": summary_json,
+        "scenarios_compared": len(comparisons),
+        "comparison_json": comparison_json,
     }

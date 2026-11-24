@@ -88,9 +88,11 @@ def main():
     print("\n===== BENCHMARK COMPLETED =====")
     print("Total results:", report["total_results"])
     print("Models summarized:", report["models_summarized"])
+    print("Scenarios compared:", report["scenarios_compared"])
     print("JSON report:", report["results_json"])
     print("CSV report:", report["results_csv"])
     print("Model summary:", report["summary_json"])
+    print("Scenario comparison:", report["comparison_json"])
 
 
 if __name__ == "__main__":
