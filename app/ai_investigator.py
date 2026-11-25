@@ -5,7 +5,7 @@ import ollama
 from pydantic import ValidationError
 
 from app.models import Incident, Evidence, AIInvestigation
-from app.model_selector import select_model
+from app.model_selector import route_model, RoutingMode
 
 
 logger = logging.getLogger(__name__)
@@ -139,7 +139,11 @@ def _investigate_with_model(
     return ai_result
 
 
-def investigate_with_ai(ai_input: dict) -> AIInvestigation:
+def investigate_with_ai(
+    ai_input: dict,
+    *,
+    routing_mode: RoutingMode = "legacy"
+) -> AIInvestigation:
 
     incident_id = ai_input.get("incident_id", "UNKNOWN")
 
@@ -180,11 +184,27 @@ def investigate_with_ai(ai_input: dict) -> AIInvestigation:
             )
         )
 
-    # Step 2: Select models based on incident severity
+    # Step 2: Select models using intelligent routing
 
     severity = ai_input.get("severity", "medium")
 
-    primary_model, fallback_model = select_model(severity)
+    decision = route_model(
+        severity=severity,
+        evidence_count=len(supplied_evidence),
+        mode=routing_mode
+    )
+
+    primary_model = decision.primary_model
+    fallback_model = decision.fallback_model
+
+    logger.info(
+        "Routing decision | Incident: %s | Mode: %s | "
+        "Evidence count: %s | Reason: %s",
+        incident_id,
+        decision.mode,
+        decision.evidence_count,
+        decision.reason
+    )
 
     logger.info(
         "Model routing selected | Incident: %s | "
