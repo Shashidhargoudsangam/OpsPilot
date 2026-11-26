@@ -26,3 +26,6 @@ htmlcov/
 
 # Generated AI benchmark results
 benchmarks/results/
+
+# Allow the safe configuration template
+!.env.example
