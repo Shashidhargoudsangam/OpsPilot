@@ -97,7 +97,7 @@ Before provisioning any AWS resources, verify:
 - Available promotional credits.
 - Credit expiration date.
 - Required service availability.
-- Mumbai-region pricing.
+- Sydney-region pricing (ap-southeast-2).
 - Applicable service restrictions.
 - Billing and payment requirements.
 

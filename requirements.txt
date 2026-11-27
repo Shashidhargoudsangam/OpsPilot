@@ -2,3 +2,8 @@
 ollama==0.6.3
 pydantic==2.14.1
 streamlit==1.67.0
+
+# AWS cloud integration dependencies
+boto3==1.44.12
+botocore[crt]==1.44.12
+awscrt==0.38.0

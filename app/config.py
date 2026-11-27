@@ -26,7 +26,7 @@ def load_config() -> AppConfig:
     ).strip().lower()
 
     aws_region = os.getenv(
-        "AWS_REGION", "ap-south-1"
+        "AWS_REGION", "ap-southeast-2"
     ).strip()
 
     log_group = os.getenv(

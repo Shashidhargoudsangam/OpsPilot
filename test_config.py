@@ -11,7 +11,7 @@ from app.config import load_config
 
 HYBRID_ENV = {
     "OPSPILOT_MODE": "hybrid",
-    "AWS_REGION": "ap-south-1",
+    "AWS_REGION": "ap-southeast-2",
     "OPSPILOT_LOG_GROUP": "/opspilot/payment-service",
     "OPSPILOT_REPORT_BUCKET": "opspilot-test-reports",
 }
@@ -23,7 +23,7 @@ def test_default_configuration():
         config = load_config()
 
     assert config.mode == "local"
-    assert config.aws_region == "ap-south-1"
+    assert config.aws_region == "ap-southeast-2"
     assert config.log_group == ""
     assert config.report_bucket == ""
     assert config.routing_mode == "legacy"
@@ -44,7 +44,7 @@ def test_valid_hybrid_configuration():
         config = load_config()
 
     assert config.mode == "hybrid"
-    assert config.aws_region == "ap-south-1"
+    assert config.aws_region == "ap-southeast-2"
     assert config.log_group == "/opspilot/payment-service"
     assert config.report_bucket == "opspilot-test-reports"
     assert config.routing_mode == "auto"
@@ -58,7 +58,7 @@ def test_configuration_normalization():
         **HYBRID_ENV,
         "OPSPILOT_MODE": " HYBRID ",
         "OPSPILOT_ROUTING_MODE": " AUTO ",
-        "AWS_REGION": " ap-south-1 ",
+        "AWS_REGION": " ap-southeast-2 ",
         "OPSPILOT_LOG_GROUP": " /opspilot/payment-service ",
         "OPSPILOT_REPORT_BUCKET": " opspilot-test-reports ",
     }
@@ -68,7 +68,7 @@ def test_configuration_normalization():
 
     assert config.mode == "hybrid"
     assert config.routing_mode == "auto"
-    assert config.aws_region == "ap-south-1"
+    assert config.aws_region == "ap-southeast-2"
     assert config.log_group == "/opspilot/payment-service"
     assert config.report_bucket == "opspilot-test-reports"
 
