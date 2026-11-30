@@ -346,3 +346,145 @@ def investigate_with_ai(
         )
 
     raise RuntimeError(message) from fallback_error
+
+
+from app.evidence_security import (
+    sanitize_incident,
+    sanitize_evidence_batch,
+    build_secure_investigation_prompt,
+    INVESTIGATION_SECURITY_RULES,
+    redact_sensitive_text
+)
+
+
+def investigate_with_secure_ai(
+    incident: Incident,
+    evidence_items: list[Evidence],
+    *,
+    routing_mode: RoutingMode = "legacy"
+) -> AIInvestigation:
+    """Investigate sanitized incident data using local models."""
+
+    safe_incident = sanitize_incident(incident)
+    safe_evidence = sanitize_evidence_batch(evidence_items)
+
+    ai_input = prepare_ai_input(
+        safe_incident,
+        safe_evidence
+    )
+
+    prompt = build_secure_investigation_prompt(ai_input)
+
+    prefix = INVESTIGATION_SECURITY_RULES + chr(10) * 2
+
+    payload = prompt[len(prefix):]
+
+    supplied_evidence = ai_input["evidence"]
+
+    decision = route_model(
+        severity=safe_incident.severity,
+        evidence_count=len(supplied_evidence),
+        mode=routing_mode
+    )
+
+    if not supplied_evidence:
+        return AIInvestigation(
+            root_cause_hypothesis=(
+                "Insufficient evidence to determine "
+                "the root cause of this incident."
+            ),
+            supporting_evidence=[],
+            recommendations=[
+                "Collect relevant application logs.",
+                "Check service health and metrics."
+            ],
+            confidence="low",
+            uncertainty=(
+                "No matching evidence was supplied."
+            )
+        )
+
+    messages = [
+        {
+            "role": "system",
+            "content": INVESTIGATION_SECURITY_RULES
+        },
+        {
+            "role": "user",
+            "content": payload
+        }
+    ]
+
+    for model in (
+        decision.primary_model,
+        decision.fallback_model
+    ):
+
+        try:
+            response = ollama.chat(
+                model=model,
+                messages=messages,
+                format=AIInvestigation.model_json_schema(),
+                options={"temperature": 0}
+            )
+
+            content = response["message"]["content"]
+
+            if not isinstance(content, str):
+                raise RuntimeError("Invalid model response.")
+
+            result = AIInvestigation.model_validate_json(
+                content
+            )
+
+            if any(
+                item not in supplied_evidence
+                for item in result.supporting_evidence
+            ):
+                raise RuntimeError("Unsupported evidence.")
+
+            safe_result = AIInvestigation(
+                root_cause_hypothesis=redact_sensitive_text(
+                    result.root_cause_hypothesis
+                ),
+                supporting_evidence=list(
+                    result.supporting_evidence
+                ),
+                recommendations=[
+                    redact_sensitive_text(item)
+                    for item in result.recommendations
+                ],
+                confidence=(
+                    result.confidence
+                    if result.supporting_evidence
+                    else "low"
+                ),
+                uncertainty=redact_sensitive_text(
+                    result.uncertainty
+                )
+            )
+
+            logger.info(
+                "Secure AI investigation completed | Model: %s",
+                model
+            )
+
+            return safe_result
+
+        except (
+            ollama.RequestError,
+            ollama.ResponseError,
+            ValidationError,
+            RuntimeError,
+            KeyError,
+            TypeError
+        ):
+
+            logger.warning(
+                "Secure AI model attempt failed | Model: %s",
+                model
+            )
+
+    raise RuntimeError(
+        "Secure AI investigation failed with both models."
+    ) from None

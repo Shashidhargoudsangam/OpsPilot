@@ -49,3 +49,268 @@ def process_incident(incident: Incident) -> dict:
         "confidence": ai_analysis.confidence,
         "report_path": str(saved_path)
     }
+
+
+from app.config import AppConfig
+from app.evidence_router import collect_incident_evidence
+from app.ai_investigator import investigate_with_secure_ai
+from app.evidence_security import sanitize_incident
+from app.models import Evidence
+
+
+def investigate_configured_incident(
+    incident: Incident,
+    config: AppConfig,
+    *,
+    cloudwatch_client=None
+) -> dict:
+    """Investigate an incident using configured evidence sources."""
+
+    if not isinstance(config, AppConfig):
+        raise ValueError("Invalid application configuration.")
+
+    safe_incident = sanitize_incident(incident)
+
+    result = {
+        "incident_id": safe_incident.incident_id,
+        "service": safe_incident.service,
+        "severity": safe_incident.severity,
+        "mode": config.mode,
+        "source": None,
+        "collection_status": None,
+        "collection_complete": False,
+        "evidence_count": 0,
+        "status": "failed",
+        "ai_investigation": None,
+        "error": None
+    }
+
+    try:
+        collection = collect_incident_evidence(
+            incident,
+            config,
+            cloudwatch_client=cloudwatch_client
+        )
+
+    except Exception:
+
+        result["source"] = {
+            "local": "local_logs",
+            "hybrid": "cloudwatch"
+        }.get(config.mode)
+
+        result["collection_status"] = "failed"
+
+        result["error"] = {
+            "code": "UnexpectedCollectionFailure",
+            "message": (
+                "Evidence collection could not be completed."
+            )
+        }
+
+        return result
+
+    if not isinstance(collection, dict):
+        result["error"] = {
+            "code": "InvalidCollectionResult",
+            "message": "Evidence collection returned invalid data."
+        }
+        return result
+
+    status = collection.get("status")
+    complete = collection.get("complete")
+    success = collection.get("success")
+    evidence = collection.get("evidence")
+    count = collection.get("evidence_count")
+
+    expected_source = {
+        "local": "local_logs",
+        "hybrid": "cloudwatch"
+    }.get(config.mode)
+
+    valid_collection = (
+        type(success) is bool
+        and type(complete) is bool
+        and type(count) is int
+        and isinstance(evidence, list)
+        and all(
+            isinstance(item, Evidence)
+            for item in evidence
+        )
+        and count == len(evidence)
+        and collection.get("mode") == config.mode
+        and expected_source is not None
+        and collection.get("source") == expected_source
+        and (
+            (
+                status == "completed"
+                and success
+                and complete
+                and count > 0
+            )
+            or (
+                status == "empty"
+                and success
+                and complete
+                and count == 0
+            )
+            or (
+                status == "incomplete"
+                and success
+                and not complete
+            )
+            or (
+                status == "failed"
+                and not success
+                and not complete
+                and count == 0
+            )
+        )
+    )
+
+    if not valid_collection:
+        result["error"] = {
+            "code": "InvalidCollectionResult",
+            "message": "Evidence collection returned invalid data."
+        }
+        return result
+
+    result.update({
+        "source": expected_source,
+        "collection_status": status,
+        "collection_complete": complete,
+        "evidence_count": count
+    })
+
+    if status == "failed":
+        result["error"] = {
+            "code": "EvidenceCollectionFailed",
+            "message": "Evidence could not be collected."
+        }
+        return result
+
+    try:
+        analysis = investigate_with_secure_ai(
+            incident,
+            evidence,
+            routing_mode=config.routing_mode
+        )
+
+    except ValueError:
+        result["error"] = {
+            "code": "InvestigationInputRejected",
+            "message": "Investigation input failed validation."
+        }
+        return result
+
+    except RuntimeError:
+        result["error"] = {
+            "code": "AIInvestigationFailed",
+            "message": "AI investigation could not be completed."
+        }
+        return result
+
+    if status == "incomplete":
+
+        analysis = analysis.model_copy(
+            update={
+                "confidence": "low",
+                "uncertainty": (
+                    "Evidence collection was incomplete. "
+                    + analysis.uncertainty
+                )
+            }
+        )
+
+        result["status"] = "incomplete"
+
+    elif not analysis.supporting_evidence:
+
+        result["status"] = "insufficient_evidence"
+
+    else:
+
+        result["status"] = "completed"
+
+    result["ai_investigation"] = analysis.model_dump()
+
+    return result
+
+
+from app.report_storage import (
+    validate_report_id,
+    save_configured_report
+)
+
+
+def process_configured_incident(
+    incident: Incident,
+    config: AppConfig,
+    *,
+    cloudwatch_client=None
+) -> dict:
+    """Investigate an incident and persist its validated report."""
+
+    safe_incident = sanitize_incident(incident)
+
+    validate_report_id(safe_incident.incident_id)
+
+    if safe_incident.incident_id != incident.incident_id:
+        raise ValueError("Invalid incident identifier.")
+
+    investigation = investigate_configured_incident(
+        incident,
+        config,
+        cloudwatch_client=cloudwatch_client
+    )
+
+    result = {
+        **investigation,
+        "persistence_status": "skipped",
+        "persistence_error": None,
+        "report_path": None
+    }
+
+    if investigation["status"] == "failed":
+        return result
+
+    try:
+
+        saved_path = save_configured_report(
+            investigation
+        )
+
+    except FileExistsError:
+
+        result["persistence_status"] = "duplicate"
+
+        result["persistence_error"] = {
+            "code": "DuplicateReport",
+            "message": "A report already exists for this incident."
+        }
+
+    except ValueError:
+
+        result["persistence_status"] = "rejected"
+
+        result["persistence_error"] = {
+            "code": "ReportValidationFailed",
+            "message": "The investigation report failed validation."
+        }
+
+    except OSError:
+
+        result["persistence_status"] = "failed"
+
+        result["persistence_error"] = {
+            "code": "ReportStorageFailed",
+            "message": "The investigation report could not be saved."
+        }
+
+    else:
+
+        result["persistence_status"] = "saved"
+
+        result["report_path"] = str(saved_path)
+
+    return result

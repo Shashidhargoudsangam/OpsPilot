@@ -1,5 +1,6 @@
 
 import json
+import re
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -10,10 +11,35 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 REPORT_DIR = PROJECT_DIR / "reports"
 
 
+
+
+MAX_REPORT_ID_CHARS = 128
+
+
+def validate_report_id(incident_id: str) -> str:
+    """Validate an incident ID before using it as a filename."""
+
+    if not isinstance(incident_id, str):
+        raise ValueError("Report incident ID must be a string.")
+
+    if not 1 <= len(incident_id) <= MAX_REPORT_ID_CHARS:
+        raise ValueError("Invalid report incident ID length.")
+
+    if re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_-]*",
+        incident_id
+    ) is None:
+        raise ValueError("Report incident ID contains unsafe characters.")
+
+    return incident_id
+
+
 def save_ai_report(
     incident_id: str,
     ai_report: AIInvestigation
 ) -> Path:
+
+    incident_id = validate_report_id(incident_id)
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -61,6 +87,8 @@ def save_ai_report(
 
 def read_ai_report(incident_id: str) -> dict:
 
+    incident_id = validate_report_id(incident_id)
+
     report_path = REPORT_DIR / f"{incident_id}.json"
 
     if not report_path.exists():
@@ -104,3 +132,211 @@ def list_ai_reports() -> list[dict]:
         })
 
     return reports
+
+
+def save_configured_report(result: dict) -> Path:
+    """Persist a validated configured investigation result."""
+
+    if not isinstance(result, dict):
+        raise ValueError("Invalid investigation result.")
+
+    required_fields = {
+        "incident_id",
+        "service",
+        "severity",
+        "mode",
+        "source",
+        "collection_status",
+        "collection_complete",
+        "evidence_count",
+        "status",
+        "ai_investigation",
+        "error"
+    }
+
+    if set(result) != required_fields:
+        raise ValueError("Invalid investigation result fields.")
+
+    incident_id = validate_report_id(
+        result["incident_id"]
+    )
+
+    service = result["service"]
+    severity = result["severity"]
+    mode = result["mode"]
+    source = result["source"]
+    collection_status = result["collection_status"]
+    complete = result["collection_complete"]
+    count = result["evidence_count"]
+    status = result["status"]
+
+    if (
+        not isinstance(service, str)
+        or not service.strip()
+        or len(service) > 256
+    ):
+        raise ValueError("Invalid report service.")
+
+    if severity not in (
+        "low", "medium", "high", "critical"
+    ):
+        raise ValueError("Invalid report severity.")
+
+    if not isinstance(mode, str):
+        raise ValueError("Invalid report mode.")
+
+    expected_source = {
+        "local": "local_logs",
+        "hybrid": "cloudwatch"
+    }.get(mode)
+
+    if (
+        expected_source is None
+        or source != expected_source
+    ):
+        raise ValueError("Invalid report evidence source.")
+
+    if (
+        type(complete) is not bool
+        or type(count) is not int
+        or not 0 <= count <= 100
+    ):
+        raise ValueError("Invalid collection metadata.")
+
+    if result["error"] is not None:
+        raise ValueError("Failed investigations cannot be saved.")
+
+    if status not in (
+        "completed",
+        "insufficient_evidence",
+        "incomplete"
+    ):
+        raise ValueError("Invalid report status.")
+
+    if not isinstance(result["ai_investigation"], dict):
+        raise ValueError("Invalid investigation analysis.")
+
+    try:
+        analysis = AIInvestigation.model_validate(
+            result["ai_investigation"]
+        )
+    except ValueError:
+        raise ValueError(
+            "Invalid investigation analysis."
+        ) from None
+
+    has_support = bool(analysis.supporting_evidence)
+
+    if count == 0 and has_support:
+        raise ValueError("Inconsistent supporting evidence.")
+
+    if len(set(analysis.supporting_evidence)) > count:
+        raise ValueError("Supporting evidence count is invalid.")
+
+    if not has_support and analysis.confidence != "low":
+        raise ValueError("Invalid unsupported confidence.")
+
+    if status == "completed":
+
+        valid_status = (
+            collection_status == "completed"
+            and complete
+            and count > 0
+            and has_support
+        )
+
+    elif status == "insufficient_evidence":
+
+        valid_status = (
+            complete
+            and not has_support
+            and (
+                (
+                    collection_status == "empty"
+                    and count == 0
+                )
+                or (
+                    collection_status == "completed"
+                    and count > 0
+                )
+            )
+        )
+
+    else:
+
+        valid_status = (
+            collection_status == "incomplete"
+            and not complete
+            and analysis.confidence == "low"
+            and analysis.uncertainty.startswith(
+                "Evidence collection was incomplete."
+            )
+        )
+
+    if not valid_status:
+        raise ValueError("Inconsistent investigation status.")
+
+    from app.evidence_security import redact_sensitive_text
+
+    report_data = {
+        "incident_id": incident_id,
+        "created_at": datetime.now(
+            timezone.utc
+        ).isoformat(),
+        "service": redact_sensitive_text(service),
+        "severity": severity,
+        "mode": mode,
+        "source": source,
+        "collection_status": collection_status,
+        "collection_complete": complete,
+        "evidence_count": count,
+        "status": status,
+        "ai_investigation": {
+            "root_cause_hypothesis": redact_sensitive_text(
+                analysis.root_cause_hypothesis
+            ),
+            "supporting_evidence": [
+                redact_sensitive_text(item)
+                for item in analysis.supporting_evidence
+            ],
+            "recommendations": [
+                redact_sensitive_text(item)
+                for item in analysis.recommendations
+            ],
+            "confidence": analysis.confidence,
+            "uncertainty": redact_sensitive_text(
+                analysis.uncertainty
+            )
+        }
+    }
+
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+
+    report_path = REPORT_DIR / f"{incident_id}.json"
+
+    created = False
+
+    try:
+        with report_path.open("x", encoding="utf-8") as file:
+
+            created = True
+
+            json.dump(
+                report_data,
+                file,
+                indent=4
+            )
+
+    except FileExistsError:
+        raise FileExistsError(
+            "A report already exists for this incident."
+        ) from None
+
+    except OSError:
+
+        if created:
+            report_path.unlink(missing_ok=True)
+
+        raise
+
+    return report_path
