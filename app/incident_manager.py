@@ -314,3 +314,192 @@ def process_configured_incident(
         result["report_path"] = str(saved_path)
 
     return result
+
+
+from app.storage_router import persist_incident_report
+
+
+def process_routed_incident(
+    incident: Incident,
+    config: AppConfig,
+    *,
+    cloudwatch_client=None,
+    s3_client=None
+) -> dict:
+    """Investigate and safely persist using configured routing."""
+
+    if not isinstance(config, AppConfig):
+        raise ValueError("Invalid application configuration.")
+
+    if config.mode not in ("local", "hybrid"):
+        raise ValueError("Unsupported execution mode.")
+
+    safe_incident = sanitize_incident(incident)
+
+    validate_report_id(safe_incident.incident_id)
+
+    if safe_incident.incident_id != incident.incident_id:
+        raise ValueError("Invalid incident identifier.")
+
+    backend = (
+        "local" if config.mode == "local" else "s3"
+    )
+
+    investigation = investigate_configured_incident(
+        incident,
+        config,
+        cloudwatch_client=cloudwatch_client
+    )
+
+    result = {
+        **investigation,
+        "storage_backend": backend,
+        "persistence_status": "skipped",
+        "persistence_error": None,
+        "report_location": None,
+        "report_path": None
+    }
+
+    if investigation["status"] == "failed":
+        return result
+
+    def unknown_outcome(code):
+        result["persistence_status"] = "outcome_unknown"
+        result["persistence_error"] = {
+            "code": code,
+            "message": "Report persistence could not be verified."
+        }
+        return result
+
+    try:
+        persistence = persist_incident_report(
+            investigation,
+            config,
+            s3_client=s3_client
+        )
+
+    except Exception:
+        return unknown_outcome(
+            "UnexpectedPersistenceFailure"
+        )
+
+    if not isinstance(persistence, dict):
+        return unknown_outcome(
+            "InvalidPersistenceResponse"
+        )
+
+    if set(persistence) != {
+        "backend", "status", "location", "error"
+    }:
+        return unknown_outcome(
+            "InvalidPersistenceResponse"
+        )
+
+    if persistence["backend"] != backend:
+        return unknown_outcome(
+            "InvalidPersistenceResponse"
+        )
+
+    status = persistence["status"]
+    location = persistence["location"]
+    error = persistence["error"]
+
+    if status not in (
+        "saved",
+        "duplicate",
+        "rejected",
+        "failed",
+        "outcome_unknown"
+    ):
+        return unknown_outcome(
+            "InvalidPersistenceResponse"
+        )
+
+    if status == "saved":
+
+        if (
+            not isinstance(location, str)
+            or not location.strip()
+            or error is not None
+        ):
+            return unknown_outcome(
+                "InvalidPersistenceResponse"
+            )
+
+        if backend == "s3":
+
+            from app.s3_storage import (
+                build_report_key,
+                validate_bucket_name
+            )
+
+            try:
+                bucket = validate_bucket_name(
+                    config.report_bucket
+                )
+                key = build_report_key(
+                    safe_incident.incident_id
+                )
+            except ValueError:
+                return unknown_outcome(
+                    "InvalidPersistenceResponse"
+                )
+
+            if location != f"s3://{bucket}/{key}":
+                return unknown_outcome(
+                    "InvalidPersistenceResponse"
+                )
+
+        else:
+
+            from pathlib import Path
+            from app.report_storage import REPORT_DIR
+
+            expected_path = (
+                REPORT_DIR /
+                f"{safe_incident.incident_id}.json"
+            )
+
+            if Path(location) != expected_path:
+                return unknown_outcome(
+                    "InvalidPersistenceResponse"
+                )
+
+    else:
+
+        if (
+            location is not None
+            or not isinstance(error, dict)
+            or not isinstance(error.get("code"), str)
+            or not error["code"].strip()
+        ):
+            return unknown_outcome(
+                "InvalidPersistenceResponse"
+            )
+
+        from app.evidence_security import (
+            redact_sensitive_text
+        )
+
+        error = {
+            key: redact_sensitive_text(value)
+            if isinstance(value, str) else value
+            for key, value in error.items()
+            if key in (
+                "code",
+                "category",
+                "message",
+                "recommendation",
+                "retryable"
+            )
+            and type(value) in (str, bool)
+        }
+
+    result["persistence_status"] = status
+    result["persistence_error"] = error
+    result["report_location"] = location
+
+    if backend == "local" and status == "saved":
+        result["report_path"] = location
+
+    return result

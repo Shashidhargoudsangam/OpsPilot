@@ -134,8 +134,8 @@ def list_ai_reports() -> list[dict]:
     return reports
 
 
-def save_configured_report(result: dict) -> Path:
-    """Persist a validated configured investigation result."""
+def build_configured_report(result: dict) -> dict:
+    """Build a validated configured investigation report."""
 
     if not isinstance(result, dict):
         raise ValueError("Invalid investigation result.")
@@ -309,6 +309,15 @@ def save_configured_report(result: dict) -> Path:
             )
         }
     }
+
+    return report_data
+
+
+def save_configured_report(result: dict) -> Path:
+    """Persist a validated configured investigation result."""
+
+    report_data = build_configured_report(result)
+    incident_id = report_data["incident_id"]
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
