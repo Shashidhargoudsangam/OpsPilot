@@ -1,19 +1,13 @@
+"""OpsPilot configured incident response dashboard."""
 
-import logging
 import streamlit as st
 
-from app.logger import setup_logging
-from app.models import Incident
-from app.incident_manager import process_incident
-from app.report_storage import list_ai_reports, read_ai_report
-
-
-# Initialize central logging
-setup_logging()
-
-logger = logging.getLogger(__name__)
-
-logger.info("OpsPilot dashboard started")
+from app.dashboard_service import (
+    get_dashboard_config,
+    submit_dashboard_incident,
+    browse_dashboard_reports,
+    read_dashboard_report
+)
 
 
 st.set_page_config(
@@ -22,235 +16,432 @@ st.set_page_config(
     layout="wide"
 )
 
-# Dashboard header
-st.title("🚨 OpsPilot")
-st.subheader("AI-Powered Incident Response Dashboard")
 
-st.markdown(
-    "Monitor incidents, investigate service failures, "
-    "and review AI-generated incident reports."
-)
+def render_investigation(result):
 
-st.divider()
+    st.subheader("Investigation results")
 
-# Load saved reports
-reports = list_ai_reports()
+    status = result.get("status", "unknown")
+    persistence = result.get(
+        "persistence_status", "unknown"
+    )
 
-# Incident overview
-st.subheader("Incident Overview")
+    if status == "completed":
+        st.success("Investigation completed.")
 
-total = len(reports)
+    elif status == "failed":
+        st.error("Investigation failed.")
 
-completed = sum(
-    report.get("status") == "completed"
-    for report in reports
-)
-
-insufficient = sum(
-    report.get("status") == "insufficient_evidence"
-    for report in reports
-)
-
-col1, col2, col3 = st.columns(3)
-
-col1.metric("Total Incidents", total)
-col2.metric("Completed Investigations", completed)
-col3.metric("Insufficient Evidence", insufficient)
-
-st.divider()
-
-# Main dashboard
-left_col, right_col = st.columns(2)
-
-with left_col:
-
-    st.subheader("🚨 Submit New Incident")
-
-    with st.form("incident_form"):
-
-        incident_id = st.text_input(
-            "Incident ID",
-            placeholder="Example: INC-701"
+    else:
+        st.warning(
+            "Investigation requires further verification."
         )
 
-        service = st.text_input(
-            "Affected Service",
-            placeholder="Example: payment-service"
+    a, b, c = st.columns(3)
+
+    a.metric("Investigation", status)
+    b.metric("Persistence", persistence)
+    c.metric(
+        "Evidence collected",
+        result.get("evidence_count", 0)
+    )
+
+    st.text(
+        "Incident: " + str(
+            result.get("incident_id", "")
+        )
+    )
+
+    st.text(
+        "Service: " + str(
+            result.get("service", "")
+        )
+    )
+
+    st.text(
+        "Evidence source: " + str(
+            result.get("source", "")
+        )
+    )
+
+    ai = result.get("ai_investigation")
+
+    if isinstance(ai, dict):
+
+        st.markdown("#### Root cause hypothesis")
+        st.text(ai.get("root_cause_hypothesis", ""))
+
+        st.markdown("#### Confidence")
+        st.text(ai.get("confidence", "unknown"))
+
+        st.markdown("#### Supporting evidence")
+
+        for item in ai.get("supporting_evidence", []):
+            st.text(item)
+
+        st.markdown("#### Recommendations")
+
+        for item in ai.get("recommendations", []):
+            st.text(item)
+
+        st.markdown("#### Uncertainty")
+        st.text(ai.get("uncertainty", ""))
+
+    if persistence == "saved":
+
+        st.success("Report saved successfully.")
+        st.code(
+            result.get("report_location") or ""
         )
 
-        severity = st.selectbox(
-            "Severity",
-            ["low", "medium", "high", "critical"]
+    elif persistence == "duplicate":
+
+        st.warning(
+            "Report already exists. "
+            "Existing report was not overwritten."
         )
 
-        summary = st.text_area(
-            "Incident Summary",
-            placeholder="Describe the incident..."
+    elif persistence == "outcome_unknown":
+
+        st.warning(
+            "Storage outcome is uncertain. "
+            "Check report history before retrying."
         )
 
-        submitted = st.form_submit_button(
-            "Investigate Incident"
+    elif persistence == "skipped":
+
+        st.info("Report persistence was skipped.")
+
+    else:
+
+        st.error("Report was not saved successfully.")
+
+    for field in ("error", "persistence_error"):
+
+        error = result.get(field)
+
+        if isinstance(error, dict):
+
+            st.text(
+                str(error.get("code", "UnknownError"))
+            )
+
+            st.text(
+                str(error.get("message", ""))
+            )
+
+
+def main():
+
+    st.title("🚨 OpsPilot")
+
+    st.caption(
+        "AI-powered incident response and secure report storage"
+    )
+
+    try:
+        config = get_dashboard_config()
+
+    except Exception:
+
+        st.error(
+            "Invalid application configuration. "
+            "Review the startup environment."
         )
+
+        return
+
+    hybrid = config.mode == "hybrid"
+
+    context = (
+        config.mode,
+        config.aws_region,
+        config.log_group,
+        config.report_bucket,
+        config.routing_mode
+    )
+
+    if st.session_state.get("config_context") != context:
+
+        for key in (
+            "latest_investigation",
+            "report_listing",
+            "selected_report_data"
+        ):
+            st.session_state.pop(key, None)
+
+        st.session_state["config_context"] = context
+
+    with st.sidebar:
+
+        st.header("Execution environment")
+
+        st.metric(
+            "Mode", config.mode.upper()
+        )
+
+        st.text(
+            "Storage: " + (
+                "Amazon S3" if hybrid else "Local JSON"
+            )
+        )
+
+        st.text(
+            "AI routing: " + config.routing_mode
+        )
+
+        if hybrid:
+
+            st.text("Region: " + config.aws_region)
+
+            st.warning(
+                "Cloud requests may consume AWS credits. "
+                "No automatic cloud refresh is enabled."
+            )
+
+        else:
+
+            st.info(
+                "Local mode does not require AWS requests."
+            )
+
+    cloud_approved = False
+
+    if hybrid:
+
+        cloud_approved = st.checkbox(
+            "Allow AWS requests for the action I submit",
+            value=False
+        )
+
+    st.divider()
+
+    left, right = st.columns([3, 2])
+
+    with left:
+
+        st.subheader("Submit new incident")
+
+        with st.form("incident_form"):
+
+            incident_id = st.text_input(
+                "Incident ID",
+                placeholder="INC-037-001",
+                max_chars=128
+            )
+
+            service = st.text_input(
+                "Affected service",
+                placeholder="payment-service",
+                max_chars=256
+            )
+
+            severity = st.selectbox(
+                "Severity",
+                ["low", "medium", "high", "critical"]
+            )
+
+            summary = st.text_area(
+                "Incident summary",
+                max_chars=2000
+            )
+
+            submitted = st.form_submit_button(
+                "Investigate incident"
+            )
 
         if submitted:
 
-            if not incident_id.strip():
-                st.warning("Please enter an incident ID.")
+            st.session_state.pop(
+                "latest_investigation", None
+            )
 
-            elif not service.strip():
-                st.warning("Please enter the affected service.")
+            if hybrid and not cloud_approved:
 
-            elif not summary.strip():
-                st.warning("Please enter an incident summary.")
+                st.warning(
+                    "Approve the cloud action first."
+                )
 
             else:
 
                 try:
 
-                    incident = Incident(
-                        incident_id=incident_id.strip(),
-                        service=service.strip(),
-                        severity=severity,
-                        summary=summary.strip()
-                    )
-
                     with st.spinner(
-                        "OpsPilot is investigating the incident..."
+                        "Investigating incident..."
                     ):
 
-                        result = process_incident(incident)
+                        result = submit_dashboard_incident(
+                            incident_id.strip(),
+                            service.strip(),
+                            severity,
+                            summary.strip(),
+                            config,
+                            cloud_approved=cloud_approved
+                        )
 
-                    st.success("Investigation completed!")
+                    st.session_state[
+                        "latest_investigation"
+                    ] = result
 
-                    st.write("### Investigation Results")
-
-                    st.write(
-                        f"**Incident ID:** {result['incident_id']}"
+                    st.session_state.pop(
+                        "report_listing", None
                     )
 
-                    st.write(
-                        f"**Service:** {result['service']}"
+                    st.session_state.pop(
+                        "selected_report_data", None
                     )
 
-                    st.write(
-                        f"**Severity:** {result['severity']}"
-                    )
-
-                    st.write(
-                        f"**Evidence Found:** {result['evidence_count']}"
-                    )
-
-                    st.write(
-                        f"**Status:** {result['status']}"
-                    )
-
-                    st.write(
-                        f"**Confidence:** {result['confidence']}"
-                    )
-
-                    st.write("### Root Cause Hypothesis")
-
-                    st.info(
-                        result["root_cause_hypothesis"]
-                    )
-
-                    st.write("### Saved Report")
-
-                    st.code(result["report_path"])
-
-                except FileExistsError as error:
-
-                    logger.warning(
-                        "Duplicate incident submission: %s",
-                        error
-                    )
-
-                    st.error(str(error))
-
-                except Exception as error:
-
-                    logger.exception(
-                        "Incident investigation failed"
-                    )
+                except ValueError:
 
                     st.error(
-                        f"Investigation failed: {error}"
+                        "Invalid incident or configuration. "
+                        "Check the supplied fields."
                     )
 
+                except Exception:
 
-with right_col:
+                    st.error(
+                        "Investigation could not be completed. "
+                        "Review service availability."
+                    )
 
-    st.subheader("📋 Recent Incident Reports")
-
-    # Reload reports so newly submitted incidents appear
-    latest_reports = list_ai_reports()
-
-    if latest_reports:
-
-        recent_reports = latest_reports[::-1][:10]
-
-        st.dataframe(
-            recent_reports,
-            use_container_width=True,
-            hide_index=True
+        result = st.session_state.get(
+            "latest_investigation"
         )
 
-        report_ids = [
-            report["incident_id"]
-            for report in recent_reports
-            if report.get("incident_id")
-        ]
+        if isinstance(result, dict):
+            render_investigation(result)
 
-        if report_ids:
+    with right:
 
-            selected_report = st.selectbox(
-                "Select a report to view",
-                report_ids
+        st.subheader("Report history")
+
+        if st.button("Refresh report history"):
+
+            st.session_state.pop(
+                "report_listing", None
             )
 
-            if st.button("View Selected Report"):
+            st.session_state.pop(
+                "selected_report_data", None
+            )
+
+            if hybrid and not cloud_approved:
+
+                st.warning(
+                    "Approve the cloud action first."
+                )
+
+            else:
 
                 try:
 
-                    report_data = read_ai_report(
-                        selected_report
+                    st.session_state[
+                        "report_listing"
+                    ] = browse_dashboard_reports(
+                        config,
+                        cloud_approved=cloud_approved
                     )
 
-                    st.success(
-                        "Report loaded successfully!"
-                    )
-
-                    st.json(report_data)
-
-                except ValueError as error:
-
-                    logger.error(
-                        "Unable to read report: %s",
-                        error
-                    )
+                except Exception:
 
                     st.error(
-                        f"Unable to read report: {error}"
+                        "Report history could not be loaded."
                     )
 
-                except FileNotFoundError as error:
+        listing = st.session_state.get(
+            "report_listing"
+        )
 
-                    logger.error(
-                        "Report not found: %s",
-                        error
+        if isinstance(listing, dict):
+
+            if listing.get("success") is True:
+
+                data = listing.get("data") or {}
+                reports = data.get("reports") or []
+
+                st.metric(
+                    "Reports returned", len(reports)
+                )
+
+                if data.get("complete") is False:
+
+                    st.warning(
+                        "Listing is incomplete. "
+                        "Additional reports may exist."
                     )
+
+                if reports:
+
+                    st.dataframe(
+                        reports[:100],
+                        hide_index=True
+                    )
+
+                else:
+
+                    st.info("No reports found.")
+
+            else:
+
+                st.error("Report listing failed.")
+
+        selected_id = st.text_input(
+            "Report ID to retrieve",
+            max_chars=128
+        )
+
+        if st.button("View report"):
+
+            st.session_state.pop(
+                "selected_report_data", None
+            )
+
+            if hybrid and not cloud_approved:
+
+                st.warning(
+                    "Approve the cloud action first."
+                )
+
+            else:
+
+                try:
+
+                    st.session_state[
+                        "selected_report_data"
+                    ] = read_dashboard_report(
+                        selected_id.strip(),
+                        config,
+                        cloud_approved=cloud_approved
+                    )
+
+                except Exception:
 
                     st.error(
-                        f"Report not found: {error}"
+                        "Report could not be retrieved."
                     )
 
-    else:
+        report = st.session_state.get(
+            "selected_report_data"
+        )
 
-        st.info("No incident reports found yet.")
+        if isinstance(report, dict):
+
+            if report.get("success") is True:
+
+                st.success("Report retrieved.")
+                st.json(report.get("data"))
+
+            else:
+
+                st.warning("Report unavailable.")
+
+    st.divider()
+
+    st.caption(
+        "OpsPilot | Local deployment | "
+        "AI recommendations require human verification."
+    )
 
 
-st.divider()
-
-st.caption(
-    "OpsPilot | Currently running in local development mode"
-)
+main()
