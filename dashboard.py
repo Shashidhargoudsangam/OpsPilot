@@ -1,6 +1,7 @@
 """OpsPilot configured incident response dashboard."""
 
 import streamlit as st
+from app.monitoring_ui import render_monitoring
 
 from app.dashboard_service import (
     get_dashboard_config,
@@ -435,6 +436,8 @@ def main():
             else:
 
                 st.warning("Report unavailable.")
+
+    render_monitoring()
 
     st.divider()
 

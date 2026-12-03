@@ -1,6 +1,7 @@
 """Dashboard integration with configured incident processing."""
 
 import os
+from app.observability import observe_operation
 
 import boto3
 from botocore.config import Config
@@ -88,6 +89,7 @@ def make_dashboard_clients(config, *, cloud_approved=False):
     return cloudwatch, s3
 
 
+@observe_operation("investigation", 4)
 def submit_dashboard_incident(
     incident_id,
     service,
@@ -142,6 +144,7 @@ def get_report_client(config, cloud_approved):
     )
 
 
+@observe_operation("report_listing", 0)
 def browse_dashboard_reports(
     config,
     *,
@@ -178,6 +181,7 @@ def browse_dashboard_reports(
     )
 
 
+@observe_operation("report_retrieval", 1)
 def read_dashboard_report(
     incident_id,
     config,

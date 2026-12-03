@@ -293,3 +293,12 @@ def test_dashboard_streamlit_startup(monkeypatch):
     assert not app.exception
     assert app.title[0].value == "🚨 OpsPilot"
     session.assert_not_called()
+
+
+@pytest.fixture(autouse=True)
+def disable_dashboard_test_telemetry():
+
+    with patch(
+        "app.observability.record_safely"
+    ):
+        yield
