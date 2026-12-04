@@ -1,5 +1,6 @@
 
 import logging
+from app.runtime_security import secure_runtime_file
 from pathlib import Path
 
 
@@ -27,7 +28,7 @@ def setup_logging():
         return
 
     # Create logs directory if it does not exist
-    LOG_DIR.mkdir(exist_ok=True)
+    secure_runtime_file(LOG_FILE)
 
     # Create log format
     formatter = logging.Formatter(

@@ -1,3 +1,4 @@
+from app.runtime_security import secure_directory, open_private_file
 
 import json
 import re
@@ -41,7 +42,7 @@ def save_ai_report(
 
     incident_id = validate_report_id(incident_id)
 
-    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    secure_directory(REPORT_DIR)
 
     report_path = REPORT_DIR / f"{incident_id}.json"
 
@@ -63,7 +64,7 @@ def save_ai_report(
     file_created = False
 
     try:
-        with report_path.open("x", encoding="utf-8") as file:
+        with open_private_file(report_path, "x", encoding="utf-8") as file:
             file_created = True
             json.dump(report_data, file, indent=4)
 
@@ -97,8 +98,7 @@ def read_ai_report(incident_id: str) -> dict:
         )
 
     try:
-        with report_path.open("r", encoding="utf-8") as file:
-            report_data = json.load(file)
+        report_data = read_bounded_report(report_path)
 
     except json.JSONDecodeError as error:
         raise ValueError(
@@ -110,6 +110,9 @@ def read_ai_report(incident_id: str) -> dict:
 
 def list_ai_reports() -> list[dict]:
 
+    if REPORT_DIR.is_symlink():
+        raise ValueError("Unsafe report directory.")
+
     if not REPORT_DIR.exists():
         return []
 
@@ -118,10 +121,9 @@ def list_ai_reports() -> list[dict]:
     for report_path in sorted(REPORT_DIR.glob("*.json")):
 
         try:
-            with report_path.open("r", encoding="utf-8") as file:
-                report_data = json.load(file)
+            report_data = read_bounded_report(report_path)
 
-        except json.JSONDecodeError:
+        except (ValueError, OSError, RecursionError):
             continue
 
         reports.append({
@@ -319,14 +321,14 @@ def save_configured_report(result: dict) -> Path:
     report_data = build_configured_report(result)
     incident_id = report_data["incident_id"]
 
-    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    secure_directory(REPORT_DIR)
 
     report_path = REPORT_DIR / f"{incident_id}.json"
 
     created = False
 
     try:
-        with report_path.open("x", encoding="utf-8") as file:
+        with open_private_file(report_path, "x", encoding="utf-8") as file:
 
             created = True
 
@@ -349,3 +351,27 @@ def save_configured_report(result: dict) -> Path:
         raise
 
     return report_path
+
+
+
+MAX_LOCAL_REPORT_BYTES = 256 * 1024
+
+
+def read_bounded_report(path):
+    """Read a bounded JSON object from a private file."""
+
+    with open_private_file(path, "rb") as file:
+        content = file.read(MAX_LOCAL_REPORT_BYTES + 1)
+
+    if len(content) > MAX_LOCAL_REPORT_BYTES:
+        raise ValueError("Report exceeds size limit.")
+
+    try:
+        report = json.loads(content.decode("utf-8"))
+    except (UnicodeError, RecursionError):
+        raise ValueError("Invalid report content.") from None
+
+    if not isinstance(report, dict):
+        raise ValueError("Invalid report structure.")
+
+    return report

@@ -447,7 +447,7 @@ def test_file_open_failure(result, report_dir):
     report_dir.mkdir()
 
     with patch(
-        "app.report_storage.Path.open",
+        "app.report_storage.open_private_file",
         side_effect=PermissionError("Simulated denial")
     ):
 

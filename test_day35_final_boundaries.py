@@ -28,7 +28,7 @@ def test_legacy_report_open_failure(tmp_path, monkeypatch):
     )
 
     with patch(
-        "app.report_storage.Path.open",
+        "app.report_storage.open_private_file",
         side_effect=PermissionError("Simulated denial")
     ), patch(
         "app.report_storage.Path.unlink"

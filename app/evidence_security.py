@@ -88,7 +88,13 @@ def redact_sensitive_text(text: str) -> str:
     if not isinstance(text, str):
         raise ValueError("Redaction input must be a string.")
 
-    sanitized = text
+    sanitized = re.sub(
+        r"\b(?:ghp_|gho_|github_pat_)[A-Za-z0-9_]{20,}\b"
+        r"|\bAIza[A-Za-z0-9_-]{35}\b"
+        r"|\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b",
+        REDACTION_MARKER,
+        text
+    )
 
     for pattern, replacement in SENSITIVE_PATTERNS:
         sanitized = pattern.sub(

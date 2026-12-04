@@ -69,6 +69,25 @@ def allowed_value(value, allowed, default="unknown"):
     return default
 
 
+from app.runtime_security import (
+    secure_directory,
+    secure_existing_file,
+    secure_runtime_file,
+    open_private_file
+)
+
+
+class PrivateRotatingFileHandler(RotatingFileHandler):
+    """Use private files for current and rotated logs."""
+
+    def _open(self):
+        return open_private_file(
+            self.baseFilename,
+            "a",
+            encoding="utf-8"
+        )
+
+
 def get_event_logger():
     """Configure a dedicated rotating event logger."""
 
@@ -81,7 +100,17 @@ def get_event_logger():
         logger.setLevel(logging.INFO)
         logger.propagate = False
 
-        target = str(EVENT_FILE.resolve())
+        secure_directory(EVENT_FILE.parent)
+
+        for index in range(1, BACKUP_COUNT + 1):
+            backup = EVENT_FILE.with_name(
+                EVENT_FILE.name + "." + str(index)
+            )
+            secure_existing_file(backup)
+
+        secure_runtime_file(EVENT_FILE)
+
+        target = str(EVENT_FILE.absolute())
 
         for handler in list(logger.handlers):
 
@@ -94,11 +123,7 @@ def get_event_logger():
             logger.removeHandler(handler)
             handler.close()
 
-        EVENT_FILE.parent.mkdir(
-            parents=True, exist_ok=True
-        )
-
-        handler = RotatingFileHandler(
+        handler = PrivateRotatingFileHandler(
             EVENT_FILE,
             maxBytes=MAX_LOG_BYTES,
             backupCount=BACKUP_COUNT,
@@ -381,11 +406,12 @@ def read_recent_events(limit=MAX_RECENT_EVENTS):
             if not path.is_file():
                 continue
 
-            with path.open("rb") as file:
+            try:
+                with open_private_file(path, "rb") as file:
+                    content = file.read(MAX_LOG_BYTES + 1)
 
-                content = file.read(
-                    MAX_LOG_BYTES + 1
-                )
+            except (OSError, ValueError):
+                continue
 
             if len(content) > MAX_LOG_BYTES:
                 continue
